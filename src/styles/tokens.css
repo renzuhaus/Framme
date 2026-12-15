@@ -1,0 +1,62 @@
+:root {
+  /* Tactile Analog Paper Studio */
+  --bg-paper: #F6F2EA;
+  --bg-surface: #FFFDF9;
+  --bg-surface-elevated: #FFFFFF;
+  --bg-deck: #EFE9DC;
+  --bg-stage: #E6DFD0;
+
+  --ink-primary: #211C17;
+  --ink-secondary: #63584C;
+  --ink-muted: #938678;
+  --ink-on-accent: #FFFDF9;
+
+  --accent-shutter: #D95D39;
+  --accent-shutter-deep: #B94827;
+  --accent-shutter-soft: rgba(217, 93, 57, 0.14);
+  --accent-amber: #E59838;
+  --accent-sage: #4D745B;
+  --accent-magic: #8B5CF6;
+
+  --border-subtle: rgba(46, 35, 24, 0.11);
+  --border-strong: rgba(46, 35, 24, 0.22);
+
+  --shadow-sm: 0 2px 6px rgba(38, 28, 18, 0.08);
+  --shadow-print: 0 12px 28px rgba(38, 28, 18, 0.16), 0 3px 8px rgba(38, 28, 18, 0.08);
+  --shadow-deck: 0 -8px 26px rgba(38, 28, 18, 0.09);
+
+  --font-ui: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-hand: 'Caveat', cursive;
+  --font-led: 'VT323', monospace;
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* 1-Tap Darkroom Mode (true-contrast canvas & dark camera chrome) */
+[data-darkroom='true'] {
+  --bg-paper: #171619;
+  --bg-surface: #201F24;
+  --bg-surface-elevated: #2A2830;
+  --bg-deck: #141317;
+  --bg-stage: #0B0B0E;
+
+  --ink-primary: #F5F1E8;
+  --ink-secondary: #B4ABA0;
+  --ink-muted: #7C746B;
+
+  --border-subtle: rgba(255, 245, 230, 0.11);
+  --border-strong: rgba(255, 245, 230, 0.22);
+
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-print: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --shadow-deck: 0 -10px 30px rgba(0, 0, 0, 0.45);
+}
