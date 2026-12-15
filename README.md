@@ -21,8 +21,8 @@
 ## Building the Android APK via GitHub Actions (No Local Android SDK Needed)
 
 1. Push this repository to GitHub (`main` or `master` branch).
-2. Open the **Actions** tab in your GitHub repo and run (or inspect) **Build Framme Android Release APK**.
-3. Download the **`Framme-release-apk`** artifact and install `Framme-release.apk` on your Android 10+ phone.
+2. Wait ~2–3 minutes for **Actions → Build Framme Android Release APK** to finish.
+3. Download **`Framme-release.apk`** directly in 1 tap from **Releases → Framme — Latest Android APK** (or download the `Framme-release-apk` artifact from the Actions run) and install it on your Android 10+ phone.
 
 ### Optional: Pinning a Persistent Release Keystore (For Seamless In-Place Upgrades)
 
