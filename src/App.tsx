@@ -14,10 +14,11 @@ export const App: React.FC = () => {
     void initStudio();
   }, [initStudio]);
 
-  // Sync HTML data-darkroom attribute & Android native StatusBar
+  // Sync HTML data-darkroom attribute & Android native StatusBar (never overlay WebView!)
   useEffect(() => {
     document.documentElement.setAttribute('data-darkroom', darkroom ? 'true' : 'false');
     if (Capacitor.isNativePlatform()) {
+      void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
       void StatusBar.setStyle({ style: darkroom ? Style.Dark : Style.Light }).catch(() => {});
       void StatusBar.setBackgroundColor({ color: darkroom ? '#171619' : '#F6F2EA' }).catch(() => {});
     }

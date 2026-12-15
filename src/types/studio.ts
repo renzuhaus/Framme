@@ -16,7 +16,7 @@ export const ASPECT_DIMENSIONS: Record<AspectRatioId, AspectDimension> = {
   '16:9': { id: '16:9', w: 1920, h: 1080, label: '16:9 Widescreen', shortLabel: '16:9' },
 };
 
-export type BackgroundKind = 'solid' | 'gradient' | 'texture' | 'photo';
+export type BackgroundKind = 'solid' | 'gradient' | 'texture' | 'photo' | 'studio-texture';
 export type BackgroundTexture = 'paper' | 'linen' | 'cork' | 'film-mat' | 'dark-grain' | 'grid-notebook';
 
 export interface CanvasBackground {
@@ -25,6 +25,7 @@ export interface CanvasBackground {
   color2: string;
   gradientAngle: number;
   texture: BackgroundTexture;
+  studioTextureSrc?: string;
   photoSrc?: string;
   photoBlur: number;
   photoTint: string;
@@ -42,7 +43,7 @@ export type FrameArchetype =
   | 'gallery-mat'
   | 'minimal';
 
-export type FrameFillKind = 'solid' | 'gradient' | 'pattern';
+export type FrameFillKind = 'solid' | 'gradient' | 'pattern' | 'texture';
 export type FramePattern = 'none' | 'dots' | 'stripes' | 'grid' | 'checker';
 export type FrameFinish = 'matte' | 'glossy' | 'aged' | 'linen' | 'holographic';
 
@@ -93,6 +94,7 @@ export interface FrameConfig {
   dateStamp: FrameDateStamp;
   deckleSeed: number;
   filmCode: string;
+  textureSrc?: string;
 }
 
 export type FxCategory =
@@ -155,7 +157,8 @@ export type FxType =
   | 'night-vision'
   | 'x-ray'
   | 'comic-halftone'
-  | 'dreamscape';
+  | 'dreamscape'
+  | 'texture-overlay';
 
 export type FxBlendMode =
   | 'screen'
@@ -223,6 +226,13 @@ export interface FxLayer {
   tone?: FilmToneParams;
   maskDataUrl?: string; // white = keep FX, transparent = masked/erased
   maskInverted?: boolean;
+  /** For real bundled studio texture & animated sprite overlays */
+  textureId?: string;
+  texturePackId?: string;
+  textureSrc?: string;
+  textureFrames?: string[];
+  flipX?: boolean;
+  flipY?: boolean;
 }
 
 export interface InnerPhotoCrop {

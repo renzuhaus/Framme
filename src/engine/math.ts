@@ -161,10 +161,18 @@ export function easeInOutCubic(x: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
 
-const animatedTypes = new Set(FX_CATALOG.filter((c) => c.animated).map((c) => c.type));
+const animatedTypes = new Set(FX_CATALOG.filter((c) => c.animated && c.type !== 'texture-overlay').map((c) => c.type));
+
+function isFxAnimated(f: { enabled: boolean; intensity: number; type: string; textureFrames?: string[] }): boolean {
+  if (!f.enabled || f.intensity <= 0.01) return false;
+  if (f.type === 'texture-overlay') {
+    return Boolean(f.textureFrames && f.textureFrames.length > 1);
+  }
+  return animatedTypes.has(f.type as never);
+}
 
 export function projectHasAnimatedContent(project: StudioProject): boolean {
-  if (project.globalFx.some((f) => f.enabled && f.intensity > 0.01 && animatedTypes.has(f.type))) {
+  if (project.globalFx.some((f) => isFxAnimated(f))) {
     return true;
   }
   for (const layer of project.layers) {
@@ -172,7 +180,7 @@ export function projectHasAnimatedContent(project: StudioProject): boolean {
     if (layer.sequenceFrames && layer.sequenceFrames.length > 1 && layer.sequenceMode === 'stop-motion') {
       return true;
     }
-    if (layer.fx.some((f) => f.enabled && f.intensity > 0.01 && animatedTypes.has(f.type))) {
+    if (layer.fx.some((f) => isFxAnimated(f))) {
       return true;
     }
   }

@@ -19,6 +19,7 @@ import {
   STARTER_FX_RECIPES,
   STARTER_TEMPLATES,
 } from '../../data/presets';
+import { STUDIO_TEXTURE_PACKS } from '../../data/texturePacks';
 import { buildFilmGradeCssFilter } from '../fxEngine';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { PhotoLayer } from '../../types/studio';
@@ -216,5 +217,25 @@ describe('Zustand Studio Store v2 — Frame Toggle, Cutout, Sequences & Undo/Red
     state.applyFxRecipe('global', STARTER_FX_RECIPES[2].fx);
     state = useStudioStore.getState();
     expect(state.project!.globalFx.length).toBe(STARTER_FX_RECIPES[2].fx.length);
+  });
+
+  it('loads all 17 bundled real texture packs and adds static + animated texture overlays cleanly', () => {
+    expect(STUDIO_TEXTURE_PACKS).toHaveLength(17);
+    const bonfire = STUDIO_TEXTURE_PACKS.find((p) => p.id === 'bonfire-embers');
+    expect(bonfire?.isSequence).toBe(true);
+    expect(bonfire?.items.length).toBe(12);
+
+    const store = useStudioStore.getState();
+    store.createProject('quick', '4:5', 1);
+    store.addTextureFx('layer', 'broken-glass', 'broken-glass_01');
+    store.addTextureFx('global', 'bonfire-embers');
+    store.addTextureAsLayer('./textures/chains/01.webp', 'Metal Chain', 'source-over');
+
+    const state = useStudioStore.getState();
+    const hero = state.project!.layers[0] as PhotoLayer;
+    expect(hero.fx.some((f) => f.type === 'texture-overlay' && f.texturePackId === 'broken-glass')).toBe(true);
+    expect(state.project!.globalFx.some((f) => f.type === 'texture-overlay' && (f.textureFrames?.length ?? 0) === 12)).toBe(true);
+    expect(projectHasAnimatedContent(state.project!)).toBe(true);
+    expect(state.project!.layers).toHaveLength(2);
   });
 });

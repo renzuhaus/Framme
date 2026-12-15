@@ -9,8 +9,11 @@ import {
   EyeOff,
   Film,
   Flame,
+  FlipHorizontal2,
+  FlipVertical2,
   Layers,
   Paintbrush,
+  Play,
   RotateCcw,
   Search,
   Shuffle,
@@ -22,6 +25,12 @@ import {
 } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore';
 import { FX_CATALOG, FX_CATEGORIES } from '../data/presets';
+import {
+  getTextureThumbClass,
+  STUDIO_TEXTURE_PACKS,
+  TEXTURE_PACK_CATEGORIES,
+  type TexturePackCategory,
+} from '../data/texturePacks';
 import type { FxBlendMode, FxCategory, FxLayer, PhotoLayer } from '../types/studio';
 
 const BLEND_MODES: FxBlendMode[] = [
@@ -47,6 +56,8 @@ export const FxInspector: React.FC = () => {
     fxRecipes,
     selectFx,
     addFx,
+    addTextureFx,
+    addTextureAsLayer,
     updateFx,
     removeFx,
     reorderFx,
@@ -65,7 +76,10 @@ export const FxInspector: React.FC = () => {
     setShowSequenceModal,
   } = useStudioStore();
 
-  const [categoryTab, setCategoryTab] = useState<FxCategory | 'favs' | 'recipes'>('particles');
+  const [categoryTab, setCategoryTab] = useState<FxCategory | 'textures' | 'favs' | 'recipes'>('textures');
+  const [texCat, setTexCat] = useState<TexturePackCategory>('fire-smoke');
+  const [selectedPackId, setSelectedPackId] = useState<string>('fire-flame');
+  const [texInsertMode, setTexInsertMode] = useState<'overlay' | 'layer'>('overlay');
   const [searchQuery, setSearchQuery] = useState('');
   const [recipeName, setRecipeName] = useState('');
 
@@ -100,6 +114,31 @@ export const FxInspector: React.FC = () => {
     return FX_CATALOG.filter((item) => item.category === categoryTab);
   }, [searchQuery, categoryTab, favoriteFxTypes]);
 
+  const matchedTextureItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const out: Array<{ packId: string; packLabel: string; isSequence: boolean; defaultBlend: FxBlendMode; item: (typeof STUDIO_TEXTURE_PACKS)[number]['items'][number] }> = [];
+    for (const pack of STUDIO_TEXTURE_PACKS) {
+      const packMatch =
+        pack.label.toLowerCase().includes(q) ||
+        pack.id.toLowerCase().includes(q) ||
+        pack.category.toLowerCase().includes(q);
+      for (const item of pack.items) {
+        if (packMatch || item.label.toLowerCase().includes(q)) {
+          out.push({
+            packId: pack.id,
+            packLabel: pack.label,
+            isSequence: pack.isSequence,
+            defaultBlend: pack.defaultBlend,
+            item,
+          });
+          if (packMatch && pack.isSequence) break; // show 1 entry for sequence matches
+        }
+      }
+    }
+    return out.slice(0, 18);
+  }, [searchQuery]);
+
   const startCanvasTool = (mode: 'fx-origin' | 'fx-tap-point' | 'fx-mask-erase' | 'fx-mask-paint') => {
     const next = interactionMode === mode ? 'select' : mode;
     setInteractionMode(next);
@@ -111,10 +150,10 @@ export const FxInspector: React.FC = () => {
   return (
     <div>
       {/* Per-Photo vs Canvas-Wide Spill Scope */}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+      <div style={{ display: 'flex', gap: 5, marginBottom: 6 }}>
         <button
           className={`btn ${effectiveTarget === 'layer' ? 'active' : ''}`}
-          style={{ flex: 1, fontSize: 12 }}
+          style={{ flex: 1, fontSize: 11.5, padding: '5px 8px' }}
           disabled={!selectedPhoto}
           onClick={() => selectFx('layer', selectedPhoto?.fx[0]?.id ?? null)}
         >
@@ -122,47 +161,47 @@ export const FxInspector: React.FC = () => {
         </button>
         <button
           className={`btn ${effectiveTarget === 'global' ? 'active' : ''}`}
-          style={{ flex: 1, fontSize: 12 }}
+          style={{ flex: 1, fontSize: 11.5, padding: '5px 8px' }}
           onClick={() => selectFx('global', project.globalFx[0]?.id ?? null)}
         >
           Canvas Spill ({project.globalFx.length})
         </button>
       </div>
 
-      {/* Quick VFX Search Bar */}
+      {/* Quick VFX & Texture Search Bar */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 6,
-          padding: '6px 10px',
-          borderRadius: 10,
+          padding: '4px 9px',
+          borderRadius: 9,
           background: 'var(--bg-paper)',
           border: '1px solid var(--border-subtle)',
-          marginBottom: 8,
+          marginBottom: 6,
         }}
       >
-        <Search size={14} color="var(--ink-muted)" />
+        <Search size={13} color="var(--ink-muted)" />
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search 45+ VFX (fire, glitch, god rays, thermal…)"
+          placeholder="Search textures & 45+ VFX (glass, fire, vhs, japanese…)"
           style={{
             flex: 1,
             border: 'none',
             background: 'transparent',
             outline: 'none',
-            fontSize: 12,
+            fontSize: 11.5,
           }}
         />
         {searchQuery && (
           <button
             className="btn btn-ghost btn-icon"
-            style={{ width: 22, height: 22 }}
+            style={{ width: 20, height: 20 }}
             onClick={() => setSearchQuery('')}
           >
-            <X size={13} />
+            <X size={12} />
           </button>
         )}
       </div>
@@ -174,14 +213,21 @@ export const FxInspector: React.FC = () => {
             display: 'flex',
             gap: 5,
             overflowX: 'auto',
-            paddingBottom: 6,
-            marginBottom: 8,
+            paddingBottom: 3,
+            marginBottom: 6,
             scrollbarWidth: 'none',
           }}
         >
           <button
+            className={`chip ${categoryTab === 'textures' ? 'active' : ''}`}
+            style={{ whiteSpace: 'nowrap', padding: '4px 9px', fontSize: 11.5 }}
+            onClick={() => setCategoryTab('textures')}
+          >
+            🖼️ Textures (17)
+          </button>
+          <button
             className={`chip ${categoryTab === 'favs' ? 'active' : ''}`}
-            style={{ whiteSpace: 'nowrap' }}
+            style={{ whiteSpace: 'nowrap', padding: '4px 9px', fontSize: 11.5 }}
             onClick={() => setCategoryTab('favs')}
           >
             ★ Favs
@@ -190,7 +236,7 @@ export const FxInspector: React.FC = () => {
             <button
               key={cat.id}
               className={`chip ${categoryTab === cat.id ? 'active' : ''}`}
-              style={{ whiteSpace: 'nowrap' }}
+              style={{ whiteSpace: 'nowrap', padding: '4px 9px', fontSize: 11.5 }}
               onClick={() => setCategoryTab(cat.id)}
             >
               {cat.emoji} {cat.label}
@@ -198,7 +244,7 @@ export const FxInspector: React.FC = () => {
           ))}
           <button
             className={`chip ${categoryTab === 'recipes' ? 'active' : ''}`}
-            style={{ whiteSpace: 'nowrap' }}
+            style={{ whiteSpace: 'nowrap', padding: '4px 9px', fontSize: 11.5 }}
             onClick={() => setCategoryTab('recipes')}
           >
             🪄 Recipes
@@ -210,15 +256,109 @@ export const FxInspector: React.FC = () => {
       {!searchQuery && categoryTab === 'motion' && (
         <button
           className="btn btn-primary"
-          style={{ width: '100%', marginBottom: 10, fontSize: 12 }}
+          style={{ width: '100%', marginBottom: 8, fontSize: 12 }}
           onClick={() => setShowSequenceModal(true)}
         >
           <Film size={14} /> Open Burst Sequence &amp; Stop-Motion Composer
         </button>
       )}
 
-      {/* Recipes View or VFX Picker */}
-      {!searchQuery && categoryTab === 'recipes' ? (
+      {/* Real Bundled Studio Texture Packs Browser */}
+      {!searchQuery && categoryTab === 'textures' ? (() => {
+        const packsInCat = STUDIO_TEXTURE_PACKS.filter((p) => p.category === texCat);
+        const currentPack = packsInCat.find((p) => p.id === selectedPackId) ?? packsInCat[0];
+        return (
+          <div style={{ marginBottom: 10 }}>
+            <div style={{ display: 'flex', gap: 4, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none' }}>
+              {TEXTURE_PACK_CATEGORIES.map((tc) => (
+                <button
+                  key={tc.id}
+                  className={`chip ${texCat === tc.id ? 'active' : ''}`}
+                  style={{ whiteSpace: 'nowrap', fontSize: 10.5, padding: '3px 8px' }}
+                  onClick={() => {
+                    setTexCat(tc.id);
+                    const first = STUDIO_TEXTURE_PACKS.find((p) => p.category === tc.id);
+                    if (first) setSelectedPackId(first.id);
+                  }}
+                >
+                  {tc.label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 4, overflowX: 'auto', paddingBottom: 5, scrollbarWidth: 'none' }}>
+              {packsInCat.map((p) => (
+                <button
+                  key={p.id}
+                  className={`chip ${currentPack?.id === p.id ? 'active' : ''}`}
+                  style={{ whiteSpace: 'nowrap', fontSize: 10.5, padding: '3px 8px' }}
+                  onClick={() => setSelectedPackId(p.id)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            {currentPack && (
+              <>
+                <div style={{ display: 'flex', gap: 5, marginBottom: 6 }}>
+                  {currentPack.isSequence ? (
+                    <button
+                      className="btn btn-primary"
+                      style={{ flex: 1, fontSize: 11.5, padding: '5px 9px' }}
+                      onClick={() => addTextureFx(effectiveTarget, currentPack.id)}
+                    >
+                      <Play size={12} /> Add Real Animated Loop ({currentPack.items.length} frames)
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        className={`chip ${texInsertMode === 'overlay' ? 'active' : ''}`}
+                        style={{ flex: 1, fontSize: 10.5, padding: '4px 6px', whiteSpace: 'nowrap' }}
+                        onClick={() => setTexInsertMode('overlay')}
+                      >
+                        Overlay FX
+                      </button>
+                      <button
+                        className={`chip ${texInsertMode === 'layer' ? 'active' : ''}`}
+                        style={{ flex: 1, fontSize: 10.5, padding: '4px 6px', whiteSpace: 'nowrap' }}
+                        onClick={() => setTexInsertMode('layer')}
+                      >
+                        Sticker Layer
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="texture-thumb-grid">
+                  {currentPack.items.map((item) => (
+                    <button
+                      key={item.id}
+                      className={getTextureThumbClass(currentPack.id)}
+                      onClick={() => {
+                        if (texInsertMode === 'layer' && !currentPack.isSequence) {
+                          addTextureAsLayer(
+                            item.src,
+                            `${currentPack.label.split(' ')[0]} · ${item.label}`,
+                            currentPack.defaultBlend === 'color-dodge' || currentPack.defaultBlend === 'lighter'
+                              ? 'screen'
+                              : currentPack.defaultBlend
+                          );
+                        } else {
+                          addTextureFx(effectiveTarget, currentPack.id, item.id);
+                        }
+                      }}
+                    >
+                      <img src={item.src} alt={item.label} loading="lazy" />
+                      <span className="texture-thumb-label">{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })() : !searchQuery && categoryTab === 'recipes' ? (
         <div className="fx-card" style={{ marginBottom: 12 }}>
           <div className="control-label-row">
             <span>One-Tap VFX Recipes</span>
@@ -271,41 +411,66 @@ export const FxInspector: React.FC = () => {
           )}
         </div>
       ) : (
-        <div className="chip-grid" style={{ marginBottom: 12 }}>
-          {filteredCatalog.map((item) => {
-            const isFav = favoriteFxTypes.includes(item.type);
-            return (
-              <div key={item.type} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <button
-                  className="chip"
-                  title={item.shortDesc}
-                  style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
-                  onClick={() => addFx(effectiveTarget, item.type)}
-                >
-                  + {item.label}
-                </button>
-                <button
-                  className="chip"
-                  title={isFav ? 'Remove favorite' : 'Favorite VFX'}
-                  onClick={() => toggleFavoriteFx(item.type)}
-                  style={{
-                    borderTopLeftRadius: 0,
-                    borderBottomLeftRadius: 0,
-                    borderLeft: 'none',
-                    padding: '6px 6px',
-                    color: isFav ? 'var(--accent-amber)' : 'var(--ink-muted)',
-                  }}
-                >
-                  <Star size={11} fill={isFav ? 'currentColor' : 'none'} />
-                </button>
+        <div style={{ marginBottom: 12 }}>
+          {searchQuery && matchedTextureItems.length > 0 && (
+            <div style={{ marginBottom: 10 }}>
+              <div className="control-label-row">
+                <span>Real Studio Textures ({matchedTextureItems.length})</span>
               </div>
-            );
-          })}
-          {filteredCatalog.length === 0 && (
-            <div style={{ fontSize: 12, color: 'var(--ink-muted)', padding: '6px 2px' }}>
-              No matching VFX found. Try searching &quot;fire&quot;, &quot;glitch&quot;, &quot;blur&quot;, &quot;smoke&quot;, or &quot;thermal&quot;.
+              <div className="texture-thumb-grid">
+                {matchedTextureItems.map((m) => (
+                  <button
+                    key={`${m.packId}_${m.item.id}`}
+                    className={getTextureThumbClass(m.packId)}
+                    onClick={() =>
+                      addTextureFx(effectiveTarget, m.packId, m.isSequence ? undefined : m.item.id)
+                    }
+                  >
+                    <img src={m.item.src} alt={m.item.label} loading="lazy" />
+                    <span className="texture-thumb-label">
+                      {m.isSequence ? `▶ ${m.packLabel.split(' ')[0]}` : m.item.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
+          <div className="chip-grid">
+            {filteredCatalog.map((item) => {
+              const isFav = favoriteFxTypes.includes(item.type);
+              return (
+                <div key={item.type} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <button
+                    className="chip"
+                    title={item.shortDesc}
+                    style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+                    onClick={() => addFx(effectiveTarget, item.type)}
+                  >
+                    + {item.label}
+                  </button>
+                  <button
+                    className="chip"
+                    title={isFav ? 'Remove favorite' : 'Favorite VFX'}
+                    onClick={() => toggleFavoriteFx(item.type)}
+                    style={{
+                      borderTopLeftRadius: 0,
+                      borderBottomLeftRadius: 0,
+                      borderLeft: 'none',
+                      padding: '6px 6px',
+                      color: isFav ? 'var(--accent-amber)' : 'var(--ink-muted)',
+                    }}
+                  >
+                    <Star size={11} fill={isFav ? 'currentColor' : 'none'} />
+                  </button>
+                </div>
+              );
+            })}
+            {filteredCatalog.length === 0 && matchedTextureItems.length === 0 && (
+              <div style={{ fontSize: 12, color: 'var(--ink-muted)', padding: '6px 2px' }}>
+                No matching VFX found. Try searching &quot;fire&quot;, &quot;glass&quot;, &quot;vhs&quot;, &quot;japanese&quot;, or &quot;thermal&quot;.
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -461,6 +626,24 @@ export const FxInspector: React.FC = () => {
             >
               <Paintbrush size={13} /> Paint Back
             </button>
+            {activeFx.type === 'texture-overlay' && (
+              <>
+                <button
+                  className={`btn ${activeFx.flipX ? 'active' : ''}`}
+                  style={{ fontSize: 11.5, padding: '6px 9px' }}
+                  onClick={() => updateFx(effectiveTarget, activeFx.id, { flipX: !activeFx.flipX }, true)}
+                >
+                  <FlipHorizontal2 size={13} /> Flip H
+                </button>
+                <button
+                  className={`btn ${activeFx.flipY ? 'active' : ''}`}
+                  style={{ fontSize: 11.5, padding: '6px 9px' }}
+                  onClick={() => updateFx(effectiveTarget, activeFx.id, { flipY: !activeFx.flipY }, true)}
+                >
+                  <FlipVertical2 size={13} /> Flip V
+                </button>
+              </>
+            )}
           </div>
 
           {(interactionMode === 'fx-mask-erase' ||

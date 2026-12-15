@@ -62,13 +62,13 @@ export const EditorScreen: React.FC = () => {
   };
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.ReactNode }> = [
-    { id: 'frame', label: 'Frame', icon: <Frame size={15} /> },
-    { id: 'fx', label: 'VFX', icon: <Sparkles size={15} /> },
-    { id: 'cleanup', label: 'Cleanup', icon: <Eraser size={15} /> },
-    { id: 'composite', label: 'Composite', icon: <Scissors size={15} /> },
-    { id: 'add', label: 'Add', icon: <PlusSquare size={15} /> },
-    { id: 'background', label: 'Canvas', icon: <Palette size={15} /> },
-    { id: 'layers', label: 'Layers', icon: <Layers size={15} /> },
+    { id: 'frame', label: 'Frame', icon: <Frame size={16} /> },
+    { id: 'fx', label: 'VFX', icon: <Sparkles size={16} /> },
+    { id: 'cleanup', label: 'Cleanup', icon: <Eraser size={16} /> },
+    { id: 'composite', label: 'Cutout', icon: <Scissors size={16} /> },
+    { id: 'add', label: 'Add', icon: <PlusSquare size={16} /> },
+    { id: 'background', label: 'Canvas', icon: <Palette size={16} /> },
+    { id: 'layers', label: 'Layers', icon: <Layers size={16} /> },
   ];
 
   const cycleSheetHeight = () => {

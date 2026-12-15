@@ -59,8 +59,15 @@ function getCachedBackgroundCanvas(
   const scale = Math.min(1, maxW / Math.max(totalW, totalH));
   const bw = Math.max(2, Math.round(totalW * scale));
   const bh = Math.max(2, Math.round(totalH * scale));
-  const photoImg = bg.kind === 'photo' && bg.photoSrc ? getCachedImage(bg.photoSrc) : null;
-  const key = `${bw}x${bh}|${bg.kind}|${bg.color}|${bg.color2}|${bg.gradientAngle}|${bg.texture}|${bg.photoBlur}|${bg.photoTint}|${bg.photoOpacity}|${photoImg ? bg.photoSrc?.slice(0, 32) : 'none'}`;
+  const activeBgSrc =
+    bg.kind === 'photo'
+      ? bg.photoSrc || ''
+      : bg.kind === 'studio-texture'
+      ? bg.studioTextureSrc || ''
+      : '';
+  const photoImg = activeBgSrc ? getCachedImage(activeBgSrc) : null;
+  const srcKey = photoImg ? `${activeBgSrc.length}:${activeBgSrc.slice(0, 96)}:${activeBgSrc.slice(-24)}` : 'none';
+  const key = `${bw}x${bh}|${bg.kind}|${bg.color}|${bg.color2}|${bg.gradientAngle}|${bg.texture}|${bg.photoBlur}|${bg.photoTint}|${bg.photoOpacity}|${srcKey}`;
 
   if (bgCacheCanvas && bgCacheKey === key) {
     return bgCacheCanvas;
@@ -157,26 +164,42 @@ function getCachedBackgroundCanvas(
     }
   }
 
-  if (bg.kind === 'photo' && photoImg) {
-    const imgAspect = photoImg.naturalWidth / Math.max(1, photoImg.naturalHeight);
-    const canvasAspect = bw / Math.max(1, bh);
-    let dw = bw;
-    let dh = bh;
-    if (imgAspect > canvasAspect) {
-      dh = bh;
-      dw = dh * imgAspect;
+  if ((bg.kind === 'photo' || bg.kind === 'studio-texture') && photoImg) {
+    if (bg.kind === 'studio-texture' && activeBgSrc.includes('japanese-patterns')) {
+      // Seamlessly tile Japanese patterns across 1..10 SCRL panoramic slides
+      const tileSize = Math.max(240, Math.round(bh * 0.85));
+      for (let ty = 0; ty < bh; ty += tileSize) {
+        for (let tx = 0; tx < bw; tx += tileSize) {
+          ctx.drawImage(photoImg, tx, ty, tileSize, tileSize);
+        }
+      }
     } else {
-      dw = bw;
-      dh = dw / imgAspect;
-    }
-    if (bg.photoBlur > 0) {
-      ctx.filter = `blur(${Math.round(bg.photoBlur * scale)}px)`;
-    }
-    ctx.drawImage(photoImg, (bw - dw) / 2, (bh - dh) / 2, dw, dh);
-    ctx.filter = 'none';
-    if (bg.photoOpacity > 0.01) {
-      ctx.fillStyle = rgba(bg.photoTint || '#1D1712', bg.photoOpacity);
-      ctx.fillRect(0, 0, bw, bh);
+      const imgAspect = photoImg.naturalWidth / Math.max(1, photoImg.naturalHeight);
+      const canvasAspect = bw / Math.max(1, bh);
+      let dw = bw;
+      let dh = bh;
+      if (imgAspect > canvasAspect) {
+        dh = bh;
+        dw = dh * imgAspect;
+      } else {
+        dw = bw;
+        dh = dw / imgAspect;
+      }
+      if (bg.kind === 'photo' && bg.photoBlur > 0) {
+        ctx.filter = `blur(${Math.round(bg.photoBlur * scale)}px)`;
+      }
+      if (bg.kind === 'studio-texture' && activeBgSrc.includes('watercolor')) {
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = 0.88;
+      }
+      ctx.drawImage(photoImg, (bw - dw) / 2, (bh - dh) / 2, dw, dh);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.filter = 'none';
+      if (bg.kind === 'photo' && bg.photoOpacity > 0.01) {
+        ctx.fillStyle = rgba(bg.photoTint || '#1D1712', bg.photoOpacity);
+        ctx.fillRect(0, 0, bw, bh);
+      }
     }
   }
   ctx.restore();
@@ -463,20 +486,28 @@ export async function preloadProjectAssets(project: StudioProject): Promise<void
   if (project.background.kind === 'photo' && project.background.photoSrc) {
     urls.push(project.background.photoSrc);
   }
+  if (project.background.kind === 'studio-texture' && project.background.studioTextureSrc) {
+    urls.push(project.background.studioTextureSrc);
+  }
   for (const layer of project.layers) {
     if (layer.type === 'photo') {
       if (layer.src) urls.push(layer.src);
+      if (layer.frame.textureSrc) urls.push(layer.frame.textureSrc);
       if (layer.cleanupOverlayUrl) urls.push(layer.cleanupOverlayUrl);
       if (layer.cutoutMaskUrl) urls.push(layer.cutoutMaskUrl);
       if (layer.skyReplace?.customSkySrc) urls.push(layer.skyReplace.customSkySrc);
       if (layer.sequenceFrames) urls.push(...layer.sequenceFrames);
       for (const fx of layer.fx) {
         if (fx.maskDataUrl) urls.push(fx.maskDataUrl);
+        if (fx.textureSrc) urls.push(fx.textureSrc);
+        if (fx.textureFrames) urls.push(...fx.textureFrames);
       }
     }
   }
   for (const fx of project.globalFx) {
     if (fx.maskDataUrl) urls.push(fx.maskDataUrl);
+    if (fx.textureSrc) urls.push(fx.textureSrc);
+    if (fx.textureFrames) urls.push(...fx.textureFrames);
   }
   await Promise.all(urls.map((u) => preloadImage(u)));
 }

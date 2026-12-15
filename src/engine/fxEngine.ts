@@ -1017,6 +1017,47 @@ function renderDustScratchesFx(ctx: CanvasRenderingContext2D, w: number, h: numb
   }
 }
 
+function renderTextureOverlayFx(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  fx: FxLayer,
+  t: number
+) {
+  let activeSrc = fx.textureSrc;
+  if (fx.textureFrames && fx.textureFrames.length > 1) {
+    const idx = Math.floor(loopProgress(t, fx.speed, 0) * fx.textureFrames.length) % fx.textureFrames.length;
+    activeSrc = fx.textureFrames[idx];
+  }
+  if (!activeSrc) return;
+  const img = getCachedImage(activeSrc);
+  if (!img) return;
+
+  const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const boxAspect = w / Math.max(1, h);
+  let drawW = w;
+  let drawH = h;
+  if (imgAspect > boxAspect) {
+    drawH = h;
+    drawW = drawH * imgAspect;
+  } else {
+    drawW = w;
+    drawH = drawW / imgAspect;
+  }
+
+  const scale = 0.4 + fx.size * 1.4; // size=0.5 => ~1.1x crisp cover
+  const cx = fx.originX * w;
+  const cy = fx.originY * h;
+
+  ctx.save();
+  ctx.globalAlpha = clamp(fx.intensity, 0, 1);
+  ctx.translate(cx, cy);
+  ctx.rotate((fx.angle * Math.PI) / 180);
+  ctx.scale((fx.flipX ? -1 : 1) * scale, (fx.flipY ? -1 : 1) * scale);
+  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
+}
+
 function drawFxCore(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -1167,6 +1208,9 @@ function drawFxCore(
       break;
     case 'dreamscape':
       applyDreamscapeFx(ctx, w, h, fx, t);
+      break;
+    case 'texture-overlay':
+      renderTextureOverlayFx(ctx, w, h, fx, t);
       break;
   }
 }

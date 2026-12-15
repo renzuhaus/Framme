@@ -2,6 +2,7 @@ import type { FrameConfig } from '../types/studio';
 import type { FrameMetrics } from './math';
 import { mulberry32, rgba } from './math';
 import { isFrameActive } from '../data/presets';
+import { getCachedImage } from './imageCache';
 
 function traceDeckledPaperPath(
   ctx: CanvasRenderingContext2D,
@@ -107,6 +108,49 @@ export function renderFrameBackdrop(
   ctx.save();
   traceFrameOuterPath(ctx, metrics, frame);
   ctx.clip();
+
+  // Real Bundled Studio Texture Fill (Japanese Patterns, Watercolor, VHS, Ink!)
+  if (frame.fillKind === 'texture' && frame.textureSrc) {
+    const texImg = getCachedImage(frame.textureSrc);
+    if (texImg) {
+      ctx.save();
+      if (frame.textureSrc.includes('japanese-patterns')) {
+        // Tile seamless Japanese art richly across all borders and bottom chin
+        const tileSize = Math.max(180, Math.round(metrics.outerW * 0.58));
+        const pat = ctx.createPattern(texImg, 'repeat');
+        if (pat && typeof DOMMatrix !== 'undefined' && pat.setTransform) {
+          const s = tileSize / Math.max(1, texImg.naturalWidth);
+          pat.setTransform(new DOMMatrix().translate(metrics.outerX, metrics.outerY).scale(s, s));
+          ctx.fillStyle = pat;
+          ctx.fillRect(metrics.outerX, metrics.outerY, metrics.outerW, metrics.outerH);
+        } else {
+          for (let ty = metrics.outerY; ty < metrics.outerY + metrics.outerH; ty += tileSize) {
+            for (let tx = metrics.outerX; tx < metrics.outerX + metrics.outerW; tx += tileSize) {
+              ctx.drawImage(texImg, tx, ty, tileSize, tileSize);
+            }
+          }
+        }
+      } else {
+        if (frame.textureSrc.includes('watercolor') || frame.textureSrc.includes('/ink/')) {
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.globalAlpha = 0.85;
+        }
+        const imgAspect = texImg.naturalWidth / Math.max(1, texImg.naturalHeight);
+        const boxAspect = metrics.outerW / Math.max(1, metrics.outerH);
+        let dw = metrics.outerW;
+        let dh = metrics.outerH;
+        if (imgAspect > boxAspect) {
+          dh = metrics.outerH;
+          dw = dh * imgAspect;
+        } else {
+          dw = metrics.outerW;
+          dh = dw / imgAspect;
+        }
+        ctx.drawImage(texImg, -dw / 2, -dh / 2, dw, dh);
+      }
+      ctx.restore();
+    }
+  }
 
   // Pattern overlay
   if (frame.fillKind === 'pattern' && frame.pattern !== 'none') {

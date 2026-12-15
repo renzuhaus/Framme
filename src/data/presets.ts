@@ -870,6 +870,15 @@ export const FX_CATALOG: FxCatalogEntry[] = [
       { id: 'mirror-warp', label: 'Kaleido Haze' },
     ],
   },
+  {
+    type: 'texture-overlay',
+    label: 'Real Studio Texture',
+    category: 'practical',
+    shortDesc: 'Real photo/video overlay (glass, fire, smoke, flares, VHS, ink, embers)',
+    keywords: 'texture overlay real glass fire smoke fog flare lightning vhs embers sparks watercolor ink splatter chain marker redaction japanese',
+    animated: true,
+    supportsOrigin: true,
+  },
 ];
 
 export function createFxLayer(type: FxType): FxLayer {
@@ -998,6 +1007,17 @@ export function createFxLayer(type: FxType): FxLayer {
       return { ...base, intensity: 0.82, blendMode: 'source-over', size: 0.48, variant: 'color-pop' };
     case 'dreamscape':
       return { ...base, intensity: 0.72, blendMode: 'screen', color: '#F9A8D4', color2: '#7DD3FC', size: 0.52, variant: 'prism-dream' };
+    case 'texture-overlay':
+      return {
+        ...base,
+        intensity: 0.85,
+        blendMode: 'screen',
+        size: 0.5,
+        angle: 0,
+        originX: 0.5,
+        originY: 0.5,
+        speed: 1,
+      };
   }
 }
 

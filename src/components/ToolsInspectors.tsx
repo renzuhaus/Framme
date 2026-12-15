@@ -20,6 +20,8 @@ import {
   STICKER_CATALOG,
   type DemoSceneId,
 } from '../data/presets';
+import { getTextureThumbClass, STUDIO_TEXTURE_PACKS } from '../data/texturePacks';
+import { preloadImage } from '../engine/imageCache';
 import {
   ASPECT_DIMENSIONS,
   type AspectRatioId,
@@ -229,7 +231,8 @@ export const BackgroundInspector: React.FC = () => {
         <div className="chip-grid">
           {(
             [
-              ['texture', 'Paper / Texture'],
+              ['texture', 'Paper / Surface'],
+              ['studio-texture', 'Art & Patterns'],
               ['solid', 'Solid'],
               ['gradient', 'Gradient'],
               ['photo', 'Blurred Photo'],
@@ -238,13 +241,51 @@ export const BackgroundInspector: React.FC = () => {
             <button
               key={k}
               className={`chip ${bg.kind === k ? 'active' : ''}`}
-              onClick={() => updateBackground({ kind: k }, true)}
+              onClick={() => {
+                const defaultTex =
+                  STUDIO_TEXTURE_PACKS.find((p) => p.id === 'japanese-patterns')?.items[0]?.src;
+                updateBackground(
+                  {
+                    kind: k,
+                    studioTextureSrc:
+                      k === 'studio-texture' && !bg.studioTextureSrc ? defaultTex : bg.studioTextureSrc,
+                  },
+                  true
+                );
+              }}
             >
               {label}
             </button>
           ))}
         </div>
       </div>
+
+      {bg.kind === 'studio-texture' && (
+        <div className="control-group">
+          <div className="control-label-row">
+            <span>Japanese Patterns, Watercolor &amp; VHS Backdrops</span>
+          </div>
+          <div className="texture-thumb-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+            {[...STUDIO_TEXTURE_PACKS]
+              .filter((p) => p.usableAsBackground)
+              .sort((a, b) => (a.id === 'japanese-patterns' ? -1 : b.id === 'japanese-patterns' ? 1 : 0))
+              .flatMap((p) => p.items.map((it) => ({ packId: p.id, it })))
+              .map(({ packId, it }) => (
+                <button
+                  key={it.id}
+                  className={getTextureThumbClass(packId, bg.studioTextureSrc === it.src)}
+                  onClick={() => {
+                    void preloadImage(it.src);
+                    updateBackground({ kind: 'studio-texture', studioTextureSrc: it.src }, true);
+                  }}
+                >
+                  <img src={it.src} alt={it.label} loading="lazy" />
+                  <span className="texture-thumb-label">{it.label}</span>
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
 
       {bg.kind === 'texture' && (
         <div className="control-group">

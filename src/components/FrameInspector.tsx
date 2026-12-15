@@ -15,6 +15,8 @@ import {
   FRAME_ARCHETYPES,
   isFrameActive,
 } from '../data/presets';
+import { getTextureThumbClass, STUDIO_TEXTURE_PACKS } from '../data/texturePacks';
+import { preloadImage } from '../engine/imageCache';
 import { STUDIO_FONTS } from '../styles/fonts';
 import type {
   FrameArchetype,
@@ -496,27 +498,58 @@ export const FrameInspector: React.FC = () => {
             <div className="control-label-row">
               <span>Frame Fill</span>
               <div style={{ display: 'flex', gap: 4 }}>
-                {(['solid', 'gradient', 'pattern'] as FrameFillKind[]).map((fk) => (
+                {(['solid', 'gradient', 'pattern', 'texture'] as FrameFillKind[]).map((fk) => (
                   <button
                     key={fk}
                     className={`chip ${frame.fillKind === fk ? 'active' : ''}`}
-                    style={{ padding: '3px 8px', fontSize: 11 }}
-                    onClick={() =>
+                    style={{ padding: '3px 7px', fontSize: 11 }}
+                    onClick={() => {
+                      const defaultTex =
+                        STUDIO_TEXTURE_PACKS.find((p) => p.id === 'japanese-patterns')?.items[0]?.src;
                       updatePhotoFrame(
                         layer.id,
                         {
                           fillKind: fk,
                           pattern: fk === 'pattern' && frame.pattern === 'none' ? 'dots' : frame.pattern,
+                          textureSrc: fk === 'texture' && !frame.textureSrc ? defaultTex : frame.textureSrc,
                         },
                         true
-                      )
-                    }
+                      );
+                    }}
                   >
                     {fk[0].toUpperCase() + fk.slice(1)}
                   </button>
                 ))}
               </div>
             </div>
+
+            {frame.fillKind === 'texture' && (
+              <div style={{ marginTop: 6, marginBottom: 8 }}>
+                <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 6 }}>
+                  Japanese Patterns, Watercolor, Ink &amp; VHS Frame Skins
+                </div>
+                <div className="texture-thumb-grid" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+                  {[...STUDIO_TEXTURE_PACKS]
+                    .filter((p) => p.usableAsFrameFill)
+                    .sort((a, b) => (a.id === 'japanese-patterns' ? -1 : b.id === 'japanese-patterns' ? 1 : 0))
+                    .flatMap((p) =>
+                      p.items.slice(0, p.id === 'japanese-patterns' ? 8 : 4).map((it) => ({ packId: p.id, it }))
+                    )
+                    .map(({ packId, it }) => (
+                      <button
+                        key={it.id}
+                        className={getTextureThumbClass(packId, frame.textureSrc === it.src)}
+                        onClick={() => {
+                          void preloadImage(it.src);
+                          updatePhotoFrame(layer.id, { fillKind: 'texture', textureSrc: it.src }, true);
+                        }}
+                      >
+                        <img src={it.src} alt={it.label} loading="lazy" />
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
 
             <div className="swatch-row">
               {ANALOG_SWATCHES.map((s) => (

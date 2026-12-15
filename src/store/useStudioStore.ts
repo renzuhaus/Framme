@@ -38,6 +38,7 @@ import {
   STICKER_CATALOG,
   uid,
 } from '../data/presets';
+import { findTexturePackById } from '../data/texturePacks';
 import {
   deleteFramePresetFromDb,
   deleteFxRecipeFromDb,
@@ -174,6 +175,8 @@ interface StudioState {
 
   // FX actions
   addFx: (target: 'layer' | 'global', type: FxType) => void;
+  addTextureFx: (target: 'layer' | 'global', packId: string, itemId?: string) => void;
+  addTextureAsLayer: (src: string, label: string, blendMode?: LayerBlendMode) => void;
   updateFx: (target: 'layer' | 'global', fxId: string, patch: Partial<FxLayer>, recordHistory?: boolean) => void;
   removeFx: (target: 'layer' | 'global', fxId: string) => void;
   reorderFx: (target: 'layer' | 'global', fxId: string, dir: 'up' | 'down') => void;
@@ -1011,6 +1014,85 @@ export const useStudioStore = create<StudioState>((set, get) => {
         );
       }
       set({ selectedFxTarget: target, selectedFxId: fx.id });
+    },
+
+    addTextureFx: (target, packId, itemId) => {
+      const s = get();
+      if (!s.project) return;
+      const pack = findTexturePackById(packId);
+      if (!pack || pack.items.length === 0) return;
+
+      const fx = createFxLayer('texture-overlay');
+      if (pack.isSequence && !itemId) {
+        fx.name = pack.label;
+        fx.texturePackId = pack.id;
+        fx.textureId = `seq_${pack.id}`;
+        fx.textureSrc = pack.items[0].src;
+        fx.textureFrames = pack.items.map((it) => it.src);
+        fx.blendMode = pack.defaultBlend;
+        fx.intensity = 0.92;
+      } else {
+        const item = pack.items.find((it) => it.id === itemId) ?? pack.items[0];
+        fx.name = `${pack.label.split(' ')[0]} · ${item.label}`;
+        fx.texturePackId = pack.id;
+        fx.textureId = item.id;
+        fx.textureSrc = item.src;
+        fx.blendMode = pack.defaultBlend;
+        fx.intensity = pack.defaultBlend === 'multiply' || pack.defaultBlend === 'overlay' ? 0.68 : 0.88;
+      }
+
+      if (target === 'global') {
+        mutateProject((p) => ({ ...p, globalFx: [...p.globalFx, fx] }), true);
+      } else {
+        const layerId = s.selectedLayerId;
+        if (!layerId) return;
+        mutateProject(
+          (p) => ({
+            ...p,
+            layers: p.layers.map((l) =>
+              l.id === layerId && l.type === 'photo' ? { ...l, fx: [...l.fx, fx] } : l
+            ),
+          }),
+          true
+        );
+      }
+      set({
+        selectedFxTarget: target,
+        selectedFxId: fx.id,
+        isPlayingAnimation: pack.isSequence ? true : s.isPlayingAnimation,
+      });
+      get().showToast(`Added ${fx.name}`);
+    },
+
+    addTextureAsLayer: (src, label, blendMode = 'source-over') => {
+      const s = get();
+      if (!s.project) return;
+      const dim = ASPECT_DIMENSIONS[s.project.aspectRatio];
+      const slideOffset = s.activeSlideIndex * dim.w;
+      const maxZ = s.project.layers.reduce((m, l) => Math.max(m, l.zIndex), 0);
+      const size = Math.round(dim.w * 0.56);
+      const layer: PhotoLayer = {
+        id: uid('tex'),
+        type: 'photo',
+        name: label,
+        src,
+        x: slideOffset + dim.w * 0.5,
+        y: dim.h * 0.5,
+        width: size,
+        height: size,
+        rotation: 0,
+        opacity: 0.95,
+        blendMode,
+        locked: false,
+        visible: true,
+        zIndex: maxZ + 1,
+        innerCrop: { offsetX: 0, offsetY: 0, scale: 1, rotation: 0 },
+        frame: { ...createFramePreset('instax-mini'), enabled: false },
+        fx: [],
+      };
+      mutateProject((p) => ({ ...p, layers: [...p.layers, layer] }), true);
+      set({ selectedLayerId: layer.id });
+      get().showToast(`Placed "${label}" as freeform layer`);
     },
 
     updateFx: (target, fxId, patch, recordHistory = false) => {
