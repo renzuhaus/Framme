@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -7,17 +7,21 @@ import {
   Eraser,
   Eye,
   EyeOff,
+  Film,
   Flame,
   Layers,
   Paintbrush,
   RotateCcw,
+  Search,
   Shuffle,
   Sparkles,
+  Star,
   Trash2,
   Wand2,
+  X,
 } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore';
-import { FX_CATALOG } from '../data/presets';
+import { FX_CATALOG, FX_CATEGORIES } from '../data/presets';
 import type { FxBlendMode, FxCategory, FxLayer, PhotoLayer } from '../types/studio';
 
 const BLEND_MODES: FxBlendMode[] = [
@@ -25,6 +29,7 @@ const BLEND_MODES: FxBlendMode[] = [
   'lighter',
   'overlay',
   'soft-light',
+  'multiply',
   'color-dodge',
   'source-over',
 ];
@@ -38,6 +43,7 @@ export const FxInspector: React.FC = () => {
     interactionMode,
     maskBrushSize,
     maskBrushSoftness,
+    favoriteFxTypes,
     fxRecipes,
     selectFx,
     addFx,
@@ -51,12 +57,16 @@ export const FxInspector: React.FC = () => {
     applyLayerFxToAllPhotos,
     saveCurrentFxAsRecipe,
     deleteFxRecipe,
+    toggleFavoriteFx,
     setInteractionMode,
     setMaskBrushSize,
     setMaskBrushSoftness,
+    setMobileSheetState,
+    setShowSequenceModal,
   } = useStudioStore();
 
-  const [categoryTab, setCategoryTab] = useState<FxCategory | 'recipes'>('magical');
+  const [categoryTab, setCategoryTab] = useState<FxCategory | 'favs' | 'recipes'>('particles');
+  const [searchQuery, setSearchQuery] = useState('');
   const [recipeName, setRecipeName] = useState('');
 
   if (!project) return null;
@@ -74,68 +84,149 @@ export const FxInspector: React.FC = () => {
   const activeFx = fxStack.find((f) => f.id === selectedFxId) ?? fxStack[0] ?? null;
   const activeMeta = activeFx ? FX_CATALOG.find((c) => c.type === activeFx.type) : null;
 
+  const filteredCatalog = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      return FX_CATALOG.filter(
+        (item) =>
+          item.label.toLowerCase().includes(q) ||
+          item.shortDesc.toLowerCase().includes(q) ||
+          item.keywords.includes(q)
+      );
+    }
+    if (categoryTab === 'favs') {
+      return FX_CATALOG.filter((item) => favoriteFxTypes.includes(item.type));
+    }
+    return FX_CATALOG.filter((item) => item.category === categoryTab);
+  }, [searchQuery, categoryTab, favoriteFxTypes]);
+
+  const startCanvasTool = (mode: 'fx-origin' | 'fx-tap-point' | 'fx-mask-erase' | 'fx-mask-paint') => {
+    const next = interactionMode === mode ? 'select' : mode;
+    setInteractionMode(next);
+    if (next !== 'select' && window.innerWidth < 960) {
+      setMobileSheetState('collapsed');
+    }
+  };
+
   return (
     <div>
-      {/* Per-Photo vs Canvas-Wide Scope Toggle */}
-      <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+      {/* Per-Photo vs Canvas-Wide Spill Scope */}
+      <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
         <button
           className={`btn ${effectiveTarget === 'layer' ? 'active' : ''}`}
           style={{ flex: 1, fontSize: 12 }}
           disabled={!selectedPhoto}
           onClick={() => selectFx('layer', selectedPhoto?.fx[0]?.id ?? null)}
         >
-          Photo FX {selectedPhoto ? `(${selectedPhoto.fx.length})` : ''}
+          Photo VFX {selectedPhoto ? `(${selectedPhoto.fx.length})` : ''}
         </button>
         <button
           className={`btn ${effectiveTarget === 'global' ? 'active' : ''}`}
           style={{ flex: 1, fontSize: 12 }}
           onClick={() => selectFx('global', project.globalFx[0]?.id ?? null)}
         >
-          Canvas Spill FX ({project.globalFx.length})
+          Canvas Spill ({project.globalFx.length})
         </button>
       </div>
 
-      {/* Add FX Category Pills */}
-      <div className="chip-grid" style={{ marginBottom: 8 }}>
-        <button
-          className={`chip ${categoryTab === 'magical' ? 'active' : ''}`}
-          onClick={() => setCategoryTab('magical')}
-        >
-          ✨ Magical
-        </button>
-        <button
-          className={`chip ${categoryTab === 'elemental' ? 'active' : ''}`}
-          onClick={() => setCategoryTab('elemental')}
-        >
-          🔥 Fire &amp; Ash
-        </button>
-        <button
-          className={`chip ${categoryTab === 'analog' ? 'active' : ''}`}
-          onClick={() => setCategoryTab('analog')}
-        >
-          🎞️ Film &amp; Leaks
-        </button>
-        <button
-          className={`chip ${categoryTab === 'recipes' ? 'active' : ''}`}
-          onClick={() => setCategoryTab('recipes')}
-        >
-          ★ Recipes
-        </button>
+      {/* Quick VFX Search Bar */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '6px 10px',
+          borderRadius: 10,
+          background: 'var(--bg-paper)',
+          border: '1px solid var(--border-subtle)',
+          marginBottom: 8,
+        }}
+      >
+        <Search size={14} color="var(--ink-muted)" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search 45+ VFX (fire, glitch, god rays, thermal…)"
+          style={{
+            flex: 1,
+            border: 'none',
+            background: 'transparent',
+            outline: 'none',
+            fontSize: 12,
+          }}
+        />
+        {searchQuery && (
+          <button
+            className="btn btn-ghost btn-icon"
+            style={{ width: 22, height: 22 }}
+            onClick={() => setSearchQuery('')}
+          >
+            <X size={13} />
+          </button>
+        )}
       </div>
 
-      {/* FX Add Grid or Recipes Drawer */}
-      {categoryTab === 'recipes' ? (
+      {/* Category Pills */}
+      {!searchQuery && (
+        <div
+          style={{
+            display: 'flex',
+            gap: 5,
+            overflowX: 'auto',
+            paddingBottom: 6,
+            marginBottom: 8,
+            scrollbarWidth: 'none',
+          }}
+        >
+          <button
+            className={`chip ${categoryTab === 'favs' ? 'active' : ''}`}
+            style={{ whiteSpace: 'nowrap' }}
+            onClick={() => setCategoryTab('favs')}
+          >
+            ★ Favs
+          </button>
+          {FX_CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              className={`chip ${categoryTab === cat.id ? 'active' : ''}`}
+              style={{ whiteSpace: 'nowrap' }}
+              onClick={() => setCategoryTab(cat.id)}
+            >
+              {cat.emoji} {cat.label}
+            </button>
+          ))}
+          <button
+            className={`chip ${categoryTab === 'recipes' ? 'active' : ''}`}
+            style={{ whiteSpace: 'nowrap' }}
+            onClick={() => setCategoryTab('recipes')}
+          >
+            🪄 Recipes
+          </button>
+        </div>
+      )}
+
+      {/* Motion Sequence Composer shortcut inside Motion category */}
+      {!searchQuery && categoryTab === 'motion' && (
+        <button
+          className="btn btn-primary"
+          style={{ width: '100%', marginBottom: 10, fontSize: 12 }}
+          onClick={() => setShowSequenceModal(true)}
+        >
+          <Film size={14} /> Open Burst Sequence &amp; Stop-Motion Composer
+        </button>
+      )}
+
+      {/* Recipes View or VFX Picker */}
+      {!searchQuery && categoryTab === 'recipes' ? (
         <div className="fx-card" style={{ marginBottom: 12 }}>
           <div className="control-label-row">
-            <span>One-Tap Magical &amp; Film Recipes</span>
+            <span>One-Tap VFX Recipes</span>
           </div>
           <div className="chip-grid" style={{ marginBottom: 10 }}>
             {fxRecipes.map((rec) => (
               <div key={rec.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                <button
-                  className="chip"
-                  onClick={() => applyFxRecipe(effectiveTarget, rec.fx)}
-                >
+                <button className="chip" onClick={() => applyFxRecipe(effectiveTarget, rec.fx)}>
                   <Wand2 size={11} style={{ marginRight: 4 }} />
                   {rec.name}
                 </button>
@@ -155,7 +246,7 @@ export const FxInspector: React.FC = () => {
             <div style={{ display: 'flex', gap: 6 }}>
               <input
                 type="text"
-                placeholder="Save current FX stack as recipe…"
+                placeholder="Save current stack as recipe…"
                 value={recipeName}
                 onChange={(e) => setRecipeName(e.target.value)}
                 style={{
@@ -170,7 +261,7 @@ export const FxInspector: React.FC = () => {
               <button
                 className="btn"
                 onClick={() => {
-                  void saveCurrentFxAsRecipe(recipeName || 'My Magic Recipe', effectiveTarget);
+                  void saveCurrentFxAsRecipe(recipeName || 'My VFX Recipe', effectiveTarget);
                   setRecipeName('');
                 }}
               >
@@ -181,20 +272,44 @@ export const FxInspector: React.FC = () => {
         </div>
       ) : (
         <div className="chip-grid" style={{ marginBottom: 12 }}>
-          {FX_CATALOG.filter((item) => item.category === categoryTab).map((item) => (
-            <button
-              key={item.type}
-              className="chip"
-              title={item.shortDesc}
-              onClick={() => addFx(effectiveTarget, item.type)}
-            >
-              + {item.label}
-            </button>
-          ))}
+          {filteredCatalog.map((item) => {
+            const isFav = favoriteFxTypes.includes(item.type);
+            return (
+              <div key={item.type} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <button
+                  className="chip"
+                  title={item.shortDesc}
+                  style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
+                  onClick={() => addFx(effectiveTarget, item.type)}
+                >
+                  + {item.label}
+                </button>
+                <button
+                  className="chip"
+                  title={isFav ? 'Remove favorite' : 'Favorite VFX'}
+                  onClick={() => toggleFavoriteFx(item.type)}
+                  style={{
+                    borderTopLeftRadius: 0,
+                    borderBottomLeftRadius: 0,
+                    borderLeft: 'none',
+                    padding: '6px 6px',
+                    color: isFav ? 'var(--accent-amber)' : 'var(--ink-muted)',
+                  }}
+                >
+                  <Star size={11} fill={isFav ? 'currentColor' : 'none'} />
+                </button>
+              </div>
+            );
+          })}
+          {filteredCatalog.length === 0 && (
+            <div style={{ fontSize: 12, color: 'var(--ink-muted)', padding: '6px 2px' }}>
+              No matching VFX found. Try searching &quot;fire&quot;, &quot;glitch&quot;, &quot;blur&quot;, &quot;smoke&quot;, or &quot;thermal&quot;.
+            </div>
+          )}
         </div>
       )}
 
-      {/* Batch Apply-to-All Photos in Carousel/Collage */}
+      {/* Batch Apply-to-All Photos */}
       {effectiveTarget === 'layer' &&
         selectedPhoto &&
         selectedPhoto.fx.length > 0 &&
@@ -204,15 +319,15 @@ export const FxInspector: React.FC = () => {
             style={{ width: '100%', marginBottom: 12, fontSize: 12 }}
             onClick={() => applyLayerFxToAllPhotos(selectedPhoto.id)}
           >
-            <Layers size={14} /> Apply Photo FX Stack to All Photos
+            <Layers size={14} /> Apply Photo VFX Stack to All Photos
           </button>
         )}
 
-      {/* Active FX Stack List */}
+      {/* Active Stack */}
       {fxStack.length === 0 ? (
         <div
           style={{
-            padding: '18px 12px',
+            padding: '16px 12px',
             textAlign: 'center',
             borderRadius: 10,
             border: '1px dashed var(--border-strong)',
@@ -220,10 +335,8 @@ export const FxInspector: React.FC = () => {
             fontSize: 12,
           }}
         >
-          <Flame size={20} style={{ opacity: 0.55, marginBottom: 4 }} />
-          <div>
-            Tap an effect above to add {effectiveTarget === 'global' ? 'canvas-wide FX that spills over Instax frames' : 'customizable FX to this photo'}.
-          </div>
+          <Flame size={19} style={{ opacity: 0.55, marginBottom: 4 }} />
+          <div>Tap any effect above to stack customizable VFX.</div>
         </div>
       ) : (
         <>
@@ -290,35 +403,26 @@ export const FxInspector: React.FC = () => {
         </>
       )}
 
-      {/* Detailed Controls for Currently Selected FX */}
+      {/* Selected FX Parameters */}
       {activeFx && (
-        <div
-          style={{
-            marginTop: 12,
-            paddingTop: 12,
-            borderTop: '1px solid var(--border-subtle)',
-          }}
-        >
+        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-            <span style={{ fontWeight: 700, fontSize: 13 }}>{activeFx.name} Controls</span>
+            <span style={{ fontWeight: 700, fontSize: 13 }}>{activeFx.name}</span>
             <button
               className="btn"
               style={{ padding: '4px 9px', fontSize: 11 }}
               onClick={() => shuffleFxSeed(effectiveTarget, activeFx.id)}
             >
-              <Shuffle size={12} /> Shuffle Seed
+              <Shuffle size={12} /> Shuffle
             </button>
           </div>
 
-          {/* Interactive Direct Canvas Tools: Aim Origin, Tap Sparkles, Mask Brush */}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
             {activeMeta?.supportsOrigin && (
               <button
                 className={`btn ${interactionMode === 'fx-origin' ? 'active' : ''}`}
                 style={{ fontSize: 11.5, padding: '6px 9px' }}
-                onClick={() =>
-                  setInteractionMode(interactionMode === 'fx-origin' ? 'select' : 'fx-origin')
-                }
+                onClick={() => startCanvasTool('fx-origin')}
               >
                 <Crosshair size={13} /> Aim Origin
               </button>
@@ -328,13 +432,9 @@ export const FxInspector: React.FC = () => {
                 <button
                   className={`btn ${interactionMode === 'fx-tap-point' ? 'active' : ''}`}
                   style={{ fontSize: 11.5, padding: '6px 9px' }}
-                  onClick={() =>
-                    setInteractionMode(
-                      interactionMode === 'fx-tap-point' ? 'select' : 'fx-tap-point'
-                    )
-                  }
+                  onClick={() => startCanvasTool('fx-tap-point')}
                 >
-                  <Sparkles size={13} /> Tap to Stamp ({activeFx.manualPoints?.length ?? 0})
+                  <Sparkles size={13} /> Tap Stamp ({activeFx.manualPoints?.length ?? 0})
                 </button>
                 {(activeFx.manualPoints?.length ?? 0) > 0 && (
                   <button
@@ -342,38 +442,27 @@ export const FxInspector: React.FC = () => {
                     style={{ fontSize: 11, padding: '4px 8px' }}
                     onClick={() => clearFxManualPoints(effectiveTarget, activeFx.id)}
                   >
-                    Clear Stamps
+                    Clear
                   </button>
                 )}
               </>
             )}
-
-            {/* Soft Mask / Erase Brush */}
             <button
               className={`btn ${interactionMode === 'fx-mask-erase' ? 'active' : ''}`}
               style={{ fontSize: 11.5, padding: '6px 9px' }}
-              onClick={() =>
-                setInteractionMode(
-                  interactionMode === 'fx-mask-erase' ? 'select' : 'fx-mask-erase'
-                )
-              }
+              onClick={() => startCanvasTool('fx-mask-erase')}
             >
               <Eraser size={13} /> Erase Brush
             </button>
             <button
               className={`btn ${interactionMode === 'fx-mask-paint' ? 'active' : ''}`}
               style={{ fontSize: 11.5, padding: '6px 9px' }}
-              onClick={() =>
-                setInteractionMode(
-                  interactionMode === 'fx-mask-paint' ? 'select' : 'fx-mask-paint'
-                )
-              }
+              onClick={() => startCanvasTool('fx-mask-paint')}
             >
               <Paintbrush size={13} /> Paint Back
             </button>
           </div>
 
-          {/* Mask Brush Settings when masking or when a mask exists */}
           {(interactionMode === 'fx-mask-erase' ||
             interactionMode === 'fx-mask-paint' ||
             activeFx.maskDataUrl) && (
@@ -391,7 +480,7 @@ export const FxInspector: React.FC = () => {
                 onChange={(e) => setMaskBrushSize(Number(e.target.value))}
               />
               <div className="control-label-row" style={{ marginTop: 6 }}>
-                <span>Edge Feathering</span>
+                <span>Edge Feather</span>
                 <span className="control-value">{Math.round(maskBrushSoftness * 100)}%</span>
               </div>
               <input
@@ -408,20 +497,12 @@ export const FxInspector: React.FC = () => {
                   <button
                     className={`chip ${activeFx.maskInverted ? 'active' : ''}`}
                     onClick={() =>
-                      updateFx(
-                        effectiveTarget,
-                        activeFx.id,
-                        { maskInverted: !activeFx.maskInverted },
-                        true
-                      )
+                      updateFx(effectiveTarget, activeFx.id, { maskInverted: !activeFx.maskInverted }, true)
                     }
                   >
                     Invert Mask
                   </button>
-                  <button
-                    className="chip"
-                    onClick={() => clearFxMask(effectiveTarget, activeFx.id)}
-                  >
+                  <button className="chip" onClick={() => clearFxMask(effectiveTarget, activeFx.id)}>
                     <RotateCcw size={11} style={{ marginRight: 3 }} /> Clear Mask
                   </button>
                 </div>
@@ -429,11 +510,10 @@ export const FxInspector: React.FC = () => {
             </div>
           )}
 
-          {/* Variants */}
           {activeMeta?.variants && activeMeta.variants.length > 0 && (
             <div className="control-group">
               <div className="control-label-row">
-                <span>Style Variant</span>
+                <span>Variant</span>
               </div>
               <div className="chip-grid">
                 {activeMeta.variants.map((v) => (
@@ -449,7 +529,6 @@ export const FxInspector: React.FC = () => {
             </div>
           )}
 
-          {/* Intensity */}
           <div className="control-group">
             <div className="control-label-row">
               <span>Intensity</span>
@@ -468,7 +547,6 @@ export const FxInspector: React.FC = () => {
             />
           </div>
 
-          {/* Film Grade Tone Sliders */}
           {activeFx.type === 'film-grade' && activeFx.tone && (
             <div className="fx-card" style={{ marginBottom: 12 }}>
               {(
@@ -484,9 +562,7 @@ export const FxInspector: React.FC = () => {
                 <div key={key} style={{ marginBottom: 8 }}>
                   <div className="control-label-row">
                     <span>{label}</span>
-                    <span className="control-value">
-                      {Math.round((activeFx.tone?.[key] ?? 0) * 100)}
-                    </span>
+                    <span className="control-value">{Math.round((activeFx.tone?.[key] ?? 0) * 100)}</span>
                   </div>
                   <input
                     type="range"
@@ -509,35 +585,25 @@ export const FxInspector: React.FC = () => {
             </div>
           )}
 
-          {/* Density / Size / Angle / Glow / Threshold / Speed */}
           {activeFx.type !== 'film-grade' && (
             <>
-              {!['vignette', 'film-grain', 'ethereal-glow', 'light-leak', 'prism-flare'].includes(
-                activeFx.type
-              ) && (
-                <div className="control-group">
-                  <div className="control-label-row">
-                    <span>Density / Count</span>
-                    <span className="control-value">{Math.round(activeFx.density * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    className="analog-slider"
-                    min={0.05}
-                    max={1}
-                    step={0.02}
-                    value={activeFx.density}
-                    onChange={(e) =>
-                      updateFx(
-                        effectiveTarget,
-                        activeFx.id,
-                        { density: Number(e.target.value) },
-                        false
-                      )
-                    }
-                  />
+              <div className="control-group">
+                <div className="control-label-row">
+                  <span>Density / Detail</span>
+                  <span className="control-value">{Math.round(activeFx.density * 100)}%</span>
                 </div>
-              )}
+                <input
+                  type="range"
+                  className="analog-slider"
+                  min={0.05}
+                  max={1}
+                  step={0.02}
+                  value={activeFx.density}
+                  onChange={(e) =>
+                    updateFx(effectiveTarget, activeFx.id, { density: Number(e.target.value) }, false)
+                  }
+                />
+              </div>
 
               <div className="control-group">
                 <div className="control-label-row">
@@ -547,7 +613,7 @@ export const FxInspector: React.FC = () => {
                 <input
                   type="range"
                   className="analog-slider"
-                  min={0.1}
+                  min={0.08}
                   max={1}
                   step={0.02}
                   value={activeFx.size}
@@ -557,113 +623,73 @@ export const FxInspector: React.FC = () => {
                 />
               </div>
 
-              {['starburst', 'fairy-dust', 'embers-ash', 'atmosphere', 'light-leak', 'prism-flare'].includes(
-                activeFx.type
-              ) && (
-                <div className="control-group">
-                  <div className="control-label-row">
-                    <span>Direction / Angle</span>
-                    <span className="control-value">{Math.round(activeFx.angle)}°</span>
-                  </div>
-                  <input
-                    type="range"
-                    className="analog-slider"
-                    min={0}
-                    max={360}
-                    value={activeFx.angle}
-                    onChange={(e) =>
-                      updateFx(
-                        effectiveTarget,
-                        activeFx.id,
-                        { angle: Number(e.target.value) },
-                        false
-                      )
-                    }
-                  />
+              <div className="control-group">
+                <div className="control-label-row">
+                  <span>Direction / Angle</span>
+                  <span className="control-value">{Math.round(activeFx.angle)}°</span>
                 </div>
-              )}
+                <input
+                  type="range"
+                  className="analog-slider"
+                  min={0}
+                  max={360}
+                  value={activeFx.angle}
+                  onChange={(e) =>
+                    updateFx(effectiveTarget, activeFx.id, { angle: Number(e.target.value) }, false)
+                  }
+                />
+              </div>
 
-              {['starburst', 'halation'].includes(activeFx.type) && (
+              {['starburst', 'halation', 'pixel-sort', 'neon-glow'].includes(activeFx.type) && (
                 <div className="control-group">
                   <div className="control-label-row">
-                    <span>Highlight Threshold</span>
+                    <span>Threshold</span>
                     <span className="control-value">{Math.round(activeFx.threshold * 100)}%</span>
                   </div>
                   <input
                     type="range"
                     className="analog-slider"
-                    min={0.35}
+                    min={0.15}
                     max={0.95}
                     step={0.02}
                     value={activeFx.threshold}
                     onChange={(e) =>
-                      updateFx(
-                        effectiveTarget,
-                        activeFx.id,
-                        { threshold: Number(e.target.value) },
-                        false
-                      )
+                      updateFx(effectiveTarget, activeFx.id, { threshold: Number(e.target.value) }, false)
                     }
                   />
                 </div>
               )}
 
-              {['starburst', 'fairy-dust', 'embers-ash', 'fire-wisps', 'bokeh', 'ethereal-glow', 'prism-flare'].includes(
-                activeFx.type
-              ) && (
-                <div className="control-group">
-                  <div className="control-label-row">
-                    <span>Glow / Bloom</span>
-                    <span className="control-value">{Math.round(activeFx.glow * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    className="analog-slider"
-                    min={0}
-                    max={1}
-                    step={0.02}
-                    value={activeFx.glow}
-                    onChange={(e) =>
-                      updateFx(effectiveTarget, activeFx.id, { glow: Number(e.target.value) }, false)
-                    }
-                  />
-                </div>
-              )}
-
-              {/* Primary & Secondary FX Colors */}
-              {activeFx.type !== 'film-grain' && (
-                <div className="control-group">
-                  <div className="control-label-row">
-                    <span>FX Colors</span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-                        Core
-                        <input
-                          type="color"
-                          value={activeFx.color}
-                          onChange={(e) =>
-                            updateFx(effectiveTarget, activeFx.id, { color: e.target.value }, false)
-                          }
-                          style={{ width: 24, height: 22, border: 'none', background: 'transparent' }}
-                        />
-                      </label>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
-                        Glow
-                        <input
-                          type="color"
-                          value={activeFx.color2}
-                          onChange={(e) =>
-                            updateFx(effectiveTarget, activeFx.id, { color2: e.target.value }, false)
-                          }
-                          style={{ width: 24, height: 22, border: 'none', background: 'transparent' }}
-                        />
-                      </label>
-                    </div>
+              <div className="control-group">
+                <div className="control-label-row">
+                  <span>FX Colors</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                      Primary
+                      <input
+                        type="color"
+                        value={activeFx.color}
+                        onChange={(e) =>
+                          updateFx(effectiveTarget, activeFx.id, { color: e.target.value }, false)
+                        }
+                        style={{ width: 24, height: 22, border: 'none', background: 'transparent' }}
+                      />
+                    </label>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                      Secondary
+                      <input
+                        type="color"
+                        value={activeFx.color2}
+                        onChange={(e) =>
+                          updateFx(effectiveTarget, activeFx.id, { color2: e.target.value }, false)
+                        }
+                        style={{ width: 24, height: 22, border: 'none', background: 'transparent' }}
+                      />
+                    </label>
                   </div>
                 </div>
-              )}
+              </div>
 
-              {/* Blend Mode & Animation Speed */}
               <div className="control-group">
                 <div className="control-label-row">
                   <span>Blend Mode</span>
@@ -682,23 +708,25 @@ export const FxInspector: React.FC = () => {
                 </div>
               </div>
 
-              <div className="control-group">
-                <div className="control-label-row">
-                  <span>Loop Motion Cycles</span>
-                  <span className="control-value">{Math.max(1, Math.round(activeFx.speed))}x</span>
+              {activeMeta?.animated && (
+                <div className="control-group">
+                  <div className="control-label-row">
+                    <span>Animation Speed</span>
+                    <span className="control-value">{Math.max(1, Math.round(activeFx.speed))}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    className="analog-slider"
+                    min={1}
+                    max={3}
+                    step={1}
+                    value={Math.max(1, Math.round(activeFx.speed))}
+                    onChange={(e) =>
+                      updateFx(effectiveTarget, activeFx.id, { speed: Number(e.target.value) }, false)
+                    }
+                  />
                 </div>
-                <input
-                  type="range"
-                  className="analog-slider"
-                  min={1}
-                  max={3}
-                  step={1}
-                  value={Math.max(1, Math.round(activeFx.speed))}
-                  onChange={(e) =>
-                    updateFx(effectiveTarget, activeFx.id, { speed: Number(e.target.value) }, false)
-                  }
-                />
-              </div>
+              )}
             </>
           )}
         </div>

@@ -1,7 +1,9 @@
 package com.framme.studio
 
 import android.content.ContentValues
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.media.MediaCodec
@@ -17,6 +19,10 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.Segmentation
+import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.util.UUID
@@ -283,6 +289,74 @@ class FrammeMediaPlugin : Plugin() {
             }
         }
         call.resolve()
+    }
+
+    /**
+     * 100% offline bundled Google ML Kit Subject/Person Segmentation.
+     * Decodes the provided image, runs single-image neural segmentation on-device,
+     * and returns a smooth anti-aliased white-on-transparent PNG alpha mask.
+     */
+    @PluginMethod
+    fun segmentSubject(call: PluginCall) {
+        val imageBase64 = call.getString("imageBase64")
+        if (imageBase64.isNullOrEmpty()) {
+            call.reject("Missing imageBase64")
+            return
+        }
+
+        worker.execute {
+            try {
+                val bytes = Base64.decode(imageBase64, Base64.DEFAULT)
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: throw IllegalStateException("Failed to decode image for segmentation")
+
+                val options = SelfieSegmenterOptions.Builder()
+                    .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
+                    .build()
+                val segmenter = Segmentation.getClient(options)
+                val inputImage = InputImage.fromBitmap(bitmap, 0)
+
+                segmenter.process(inputImage)
+                    .addOnSuccessListener { mask ->
+                        try {
+                            val mw = mask.width
+                            val mh = mask.height
+                            val buf = mask.buffer
+                            buf.rewind()
+                            val pixels = IntArray(mw * mh)
+                            for (i in 0 until mw * mh) {
+                                val conf = buf.float
+                                val alpha = (((conf - 0.34f) / 0.34f).coerceIn(0f, 1f) * 255f).toInt()
+                                pixels[i] = Color.argb(alpha, 255, 255, 255)
+                            }
+                            val maskBitmap = Bitmap.createBitmap(pixels, mw, mh, Bitmap.Config.ARGB_8888)
+                            val baos = ByteArrayOutputStream()
+                            maskBitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
+                            maskBitmap.recycle()
+                            val maskBase64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+
+                            val result = JSObject().apply {
+                                put("maskBase64", maskBase64)
+                                put("width", mw)
+                                put("height", mh)
+                            }
+                            call.resolve(result)
+                        } catch (e: Exception) {
+                            call.reject("Failed to build cutout mask: ${e.message}", e)
+                        } finally {
+                            bitmap.recycle()
+                            segmenter.close()
+                        }
+                    }
+                    .addOnFailureListener { err ->
+                        bitmap.recycle()
+                        segmenter.close()
+                        call.reject("Offline segmentation failed: ${err.message}", err)
+                    }
+            } catch (e: Exception) {
+                call.reject("Failed to run subject cutout: ${e.message}", e)
+            }
+        }
     }
 
     private fun drainEncoder(session: Mp4Session, endOfStream: Boolean) {

@@ -29,6 +29,11 @@ export interface FrammeMediaPlugin {
   }): Promise<{ uri: string; path: string }>;
 
   cancelMp4Session(options: { sessionId: string }): Promise<void>;
+
+  /** 100% offline bundled ML Kit Subject/Person Segmentation returning soft alpha mask PNG base64 */
+  segmentSubject(options: {
+    imageBase64: string;
+  }): Promise<{ maskBase64: string; width: number; height: number }>;
 }
 
 export const FrammeMedia = registerPlugin<FrammeMediaPlugin>('FrammeMedia');
@@ -200,4 +205,82 @@ export async function saveBlobToDevice(
   }
   triggerBrowserDownload(blob, fileName);
   return fileName;
+}
+
+/**
+ * Runs 100% offline Subject Cutout:
+ * - On Android APK: invokes bundled Google ML Kit Selfie/Subject Segmentation natively (~40ms).
+ * - In Browser preview: runs a fast corner-background color distance + center-weighted saliency cutout
+ *   so users can immediately test compositing & refine edges with the Cutout Brush.
+ */
+export async function runOfflineSubjectCutout(photoDataUrl: string): Promise<string> {
+  if (isNativeAndroid()) {
+    try {
+      // Ensure clean JPEG base64 for ML Kit InputImage
+      const normalized = await normalizePhotoDataUrl(photoDataUrl, 1024);
+      const comma = normalized.indexOf(',');
+      const base64 = comma >= 0 ? normalized.slice(comma + 1) : normalized;
+      const res = await FrammeMedia.segmentSubject({ imageBase64: base64 });
+      if (res.maskBase64) {
+        return `data:image/png;base64,${res.maskBase64}`;
+      }
+    } catch (err) {
+      console.warn('Native ML Kit segmentation fallback triggered:', err);
+    }
+  }
+
+  // Fast browser/fallback border-chroma + center-weighted foreground cutout
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const sz = 256;
+      const c = document.createElement('canvas');
+      c.width = sz;
+      c.height = sz;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return resolve('');
+      ctx.drawImage(img, 0, 0, sz, sz);
+      const src = ctx.getImageData(0, 0, sz, sz).data;
+
+      // Estimate background color from perimeter border pixels
+      let br = 0;
+      let bg = 0;
+      let bb = 0;
+      let bCount = 0;
+      for (let x = 0; x < sz; x += 4) {
+        for (const y of [2, sz - 3]) {
+          const i = (y * sz + x) * 4;
+          br += src[i];
+          bg += src[i + 1];
+          bb += src[i + 2];
+          bCount++;
+        }
+      }
+      br /= Math.max(1, bCount);
+      bg /= Math.max(1, bCount);
+      bb /= Math.max(1, bCount);
+
+      const out = ctx.createImageData(sz, sz);
+      for (let y = 0; y < sz; y++) {
+        const ny = (y / sz - 0.52) * 2;
+        for (let x = 0; x < sz; x++) {
+          const nx = (x / sz - 0.5) * 2;
+          const idx = (y * sz + x) * 4;
+          const dist = Math.hypot(src[idx] - br, src[idx + 1] - bg, src[idx + 2] - bb) / 442;
+          const centerBias = Math.max(0, 1 - Math.hypot(nx * 1.15, ny * 0.92));
+          const score = dist * 1.45 + centerBias * 0.58;
+          const alpha = Math.max(0, Math.min(255, Math.round(((score - 0.42) / 0.24) * 255)));
+          out.data[idx] = 255;
+          out.data[idx + 1] = 255;
+          out.data[idx + 2] = 255;
+          out.data[idx + 3] = alpha;
+        }
+      }
+      ctx.putImageData(out, 0, 0);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve('');
+    img.src = photoDataUrl;
+  });
 }

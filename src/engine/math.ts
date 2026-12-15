@@ -1,5 +1,6 @@
-import type { AspectRatioId, FrameConfig } from '../types/studio';
+import type { AspectRatioId, FrameConfig, StudioProject } from '../types/studio';
 import { ASPECT_DIMENSIONS } from '../types/studio';
+import { FX_CATALOG, isFrameActive } from '../data/presets';
 
 export const TWO_PI = Math.PI * 2;
 
@@ -14,10 +15,6 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-/**
- * Guarantees mathematically seamless looping at t = 0 and t = 1 by snapping
- * cycle counts to positive integers.
- */
 export function loopProgress(t: number, speed = 1, phaseOffset = 0): number {
   const cycles = Math.max(1, Math.round(speed));
   const raw = t * cycles + phaseOffset;
@@ -71,12 +68,10 @@ export interface FrameMetrics {
   padBottom: number;
   outerW: number;
   outerH: number;
-  // Photo cutout rect relative to layer center (0, 0)
   photoX: number;
   photoY: number;
   photoW: number;
   photoH: number;
-  // Outer frame rect relative to layer center (0, 0)
   outerX: number;
   outerY: number;
   chinCenterY: number;
@@ -87,10 +82,11 @@ export function computeFrameMetrics(
   photoH: number,
   frame: FrameConfig
 ): FrameMetrics {
+  const active = isFrameActive(frame);
   const ref = Math.min(photoW, photoH);
-  const padTop = frame.archetype === 'none' ? 0 : Math.round(ref * frame.borderTop);
-  const padSide = frame.archetype === 'none' ? 0 : Math.round(ref * frame.borderSide);
-  const padBottom = frame.archetype === 'none' ? 0 : Math.round(ref * frame.borderBottom);
+  const padTop = active ? Math.round(ref * frame.borderTop) : 0;
+  const padSide = active ? Math.round(ref * frame.borderSide) : 0;
+  const padBottom = active ? Math.round(ref * frame.borderBottom) : 0;
 
   const outerW = photoW + padSide * 2;
   const outerH = photoH + padTop + padBottom;
@@ -163,4 +159,22 @@ export function computeCarouselSlices(
 
 export function easeInOutCubic(x: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+}
+
+const animatedTypes = new Set(FX_CATALOG.filter((c) => c.animated).map((c) => c.type));
+
+export function projectHasAnimatedContent(project: StudioProject): boolean {
+  if (project.globalFx.some((f) => f.enabled && f.intensity > 0.01 && animatedTypes.has(f.type))) {
+    return true;
+  }
+  for (const layer of project.layers) {
+    if (!layer.visible || layer.type !== 'photo') continue;
+    if (layer.sequenceFrames && layer.sequenceFrames.length > 1 && layer.sequenceMode === 'stop-motion') {
+      return true;
+    }
+    if (layer.fx.some((f) => f.enabled && f.intensity > 0.01 && animatedTypes.has(f.type))) {
+      return true;
+    }
+  }
+  return false;
 }

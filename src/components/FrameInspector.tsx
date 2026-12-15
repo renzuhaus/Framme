@@ -13,6 +13,7 @@ import {
   ANALOG_SWATCHES,
   createFramePreset,
   FRAME_ARCHETYPES,
+  isFrameActive,
 } from '../data/presets';
 import { STUDIO_FONTS } from '../styles/fonts';
 import type {
@@ -28,10 +29,14 @@ export const FrameInspector: React.FC = () => {
     project,
     selectedLayerId,
     framePresets,
+    autoFrameNewPhotos,
     interactionMode,
+    setAutoFrameNewPhotos,
     setInteractionMode,
     updateLayer,
     updatePhotoFrame,
+    toggleLayerFrameEnabled,
+    disableAllFrames,
     applyFrameToLayer,
     updateInnerCrop,
     replacePhotoSrc,
@@ -324,6 +329,7 @@ export const FrameInspector: React.FC = () => {
 
   // PHOTO LAYER + FULL PARAMETRIC FRAME ENGINE INSPECTOR
   const frame = layer.frame;
+  const frameOn = isFrameActive(frame);
 
   const handleReplacePhoto = async (useCamera: boolean) => {
     if (useCamera) {
@@ -346,6 +352,51 @@ export const FrameInspector: React.FC = () => {
 
   return (
     <div>
+      {/* Master Frame ON/OFF Toggle */}
+      <div className="toggle-row">
+        <div>
+          <div style={{ fontWeight: 700, fontSize: 13.5 }}>Photo Frame</div>
+          <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+            {frameOn ? `${frame.archetype} active — tap to turn off` : 'Frame OFF — raw frameless photo'}
+          </div>
+        </div>
+        <button
+          className={`toggle-switch ${frameOn ? 'on' : ''}`}
+          aria-label="Toggle Photo Frame"
+          onClick={() => toggleLayerFrameEnabled(layer.id)}
+        />
+      </div>
+
+      {/* Auto-Frame New Photos & Disable All Frames */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          marginBottom: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--ink-secondary)', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={autoFrameNewPhotos}
+            onChange={(e) => setAutoFrameNewPhotos(e.target.checked)}
+          />
+          Auto-frame new photos
+        </label>
+        {project && project.layers.filter((l) => l.type === 'photo').length > 1 && (
+          <button
+            className="chip"
+            style={{ padding: '4px 8px', fontSize: 11 }}
+            onClick={disableAllFrames}
+          >
+            Disable All Frames
+          </button>
+        )}
+      </div>
+
       {/* Quick Photo Actions */}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
         <button className="btn" style={{ flex: 1 }} onClick={() => void handleReplacePhoto(false)}>
@@ -420,27 +471,26 @@ export const FrameInspector: React.FC = () => {
         </div>
       )}
 
-      {/* Frame Archetype Picker */}
-      <div className="control-group">
-        <div className="control-label-row">
-          <span>Frame Style</span>
-          <span className="control-value">{frame.archetype.toUpperCase()}</span>
-        </div>
-        <div className="chip-grid">
-          {FRAME_ARCHETYPES.map((arch) => (
-            <button
-              key={arch.id}
-              className={`chip ${frame.archetype === arch.id ? 'active' : ''}`}
-              onClick={() => applyArchetype(arch.id)}
-            >
-              {arch.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {frame.archetype !== 'none' && (
+      {/* Frame Archetype Picker — cleanly hidden when Frame is turned OFF */}
+      {frameOn && (
         <>
+          <div className="control-group">
+            <div className="control-label-row">
+              <span>Frame Style</span>
+              <span className="control-value">{frame.archetype.toUpperCase()}</span>
+            </div>
+            <div className="chip-grid">
+              {FRAME_ARCHETYPES.filter((a) => a.id !== 'none').map((arch) => (
+                <button
+                  key={arch.id}
+                  className={`chip ${frame.archetype === arch.id ? 'active' : ''}`}
+                  onClick={() => applyArchetype(arch.id)}
+                >
+                  {arch.label}
+                </button>
+              ))}
+            </div>
+          </div>
           {/* Fill Kind & Color Swatches */}
           <div className="control-group">
             <div className="control-label-row">
@@ -706,204 +756,203 @@ export const FrameInspector: React.FC = () => {
               </div>
             )}
           </div>
-        </>
-      )}
-
-      {/* Retro Date Stamp */}
-      <div className="fx-card">
-        <div className="fx-card-header">
-          <span style={{ fontWeight: 700, fontSize: 12 }}>Retro Date Stamp</span>
-          <button
-            className={`chip ${frame.dateStamp.enabled ? 'active' : ''}`}
-            style={{ padding: '3px 9px', fontSize: 11 }}
-            onClick={() =>
-              updatePhotoFrame(
-                layer.id,
-                { dateStamp: { ...frame.dateStamp, enabled: !frame.dateStamp.enabled } },
-                true
-              )
-            }
-          >
-            {frame.dateStamp.enabled ? 'Enabled' : 'Off'}
-          </button>
-        </div>
-        {frame.dateStamp.enabled && (
-          <div style={{ marginTop: 8 }}>
-            <input
-              type="text"
-              value={frame.dateStamp.text}
-              onChange={(e) =>
-                updatePhotoFrame(
-                  layer.id,
-                  { dateStamp: { ...frame.dateStamp, text: e.target.value } },
-                  false
-                )
-              }
-              style={{
-                width: '100%',
-                padding: '6px 10px',
-                borderRadius: 8,
-                border: '1px solid var(--border-strong)',
-                background: 'var(--bg-surface)',
-                fontFamily: 'var(--font-mono)',
-                marginBottom: 8,
-              }}
-            />
-            <div className="chip-grid">
-              {(['quartz-led', 'film-code', 'handwritten'] as const).map((st) => (
-                <button
-                  key={st}
-                  className={`chip ${frame.dateStamp.style === st ? 'active' : ''}`}
-                  style={{ padding: '3px 8px', fontSize: 11 }}
-                  onClick={() =>
-                    updatePhotoFrame(layer.id, { dateStamp: { ...frame.dateStamp, style: st } }, true)
-                  }
-                >
-                  {st}
-                </button>
-              ))}
+          {/* Retro Date Stamp */}
+          <div className="fx-card">
+            <div className="fx-card-header">
+              <span style={{ fontWeight: 700, fontSize: 12 }}>Retro Date Stamp</span>
               <button
-                className="chip"
-                style={{ padding: '3px 8px', fontSize: 11 }}
+                className={`chip ${frame.dateStamp.enabled ? 'active' : ''}`}
+                style={{ padding: '3px 9px', fontSize: 11 }}
                 onClick={() =>
                   updatePhotoFrame(
                     layer.id,
-                    {
-                      dateStamp: {
-                        ...frame.dateStamp,
-                        position: frame.dateStamp.position === 'photo-br' ? 'chin-right' : 'photo-br',
-                      },
-                    },
+                    { dateStamp: { ...frame.dateStamp, enabled: !frame.dateStamp.enabled } },
                     true
                   )
                 }
               >
-                Pos: {frame.dateStamp.position === 'photo-br' ? 'Photo' : 'Chin'}
+                {frame.dateStamp.enabled ? 'Enabled' : 'Off'}
               </button>
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* Physical Drop Shadow */}
-      <div className="fx-card">
-        <div className="fx-card-header">
-          <span style={{ fontWeight: 700, fontSize: 12 }}>Print Drop Shadow</span>
-          <button
-            className={`chip ${frame.shadow.enabled ? 'active' : ''}`}
-            style={{ padding: '3px 9px', fontSize: 11 }}
-            onClick={() =>
-              updatePhotoFrame(
-                layer.id,
-                { shadow: { ...frame.shadow, enabled: !frame.shadow.enabled } },
-                true
-              )
-            }
-          >
-            {frame.shadow.enabled ? 'On' : 'Off'}
-          </button>
-        </div>
-        {frame.shadow.enabled && (
-          <div style={{ marginTop: 8 }}>
-            <div className="control-label-row">
-              <span>Blur</span>
-              <span className="control-value">{frame.shadow.blur}px</span>
-            </div>
-            <input
-              type="range"
-              className="analog-slider"
-              min={4}
-              max={80}
-              value={frame.shadow.blur}
-              onChange={(e) =>
-                updatePhotoFrame(
-                  layer.id,
-                  { shadow: { ...frame.shadow, blur: Number(e.target.value) } },
-                  false
-                )
-              }
-            />
-            <div className="control-label-row" style={{ marginTop: 6 }}>
-              <span>Depth Opacity</span>
-              <span className="control-value">{Math.round(frame.shadow.opacity * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              className="analog-slider"
-              min={0.05}
-              max={0.75}
-              step={0.02}
-              value={frame.shadow.opacity}
-              onChange={(e) =>
-                updatePhotoFrame(
-                  layer.id,
-                  { shadow: { ...frame.shadow, opacity: Number(e.target.value) } },
-                  false
-                )
-              }
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Saved Custom Frame Presets ("My Frames") */}
-      <div className="control-group" style={{ marginTop: 14 }}>
-        <div className="control-label-row">
-          <span>My Saved Frames</span>
-          <span className="control-value">{framePresets.length}</span>
-        </div>
-        <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-          <input
-            type="text"
-            placeholder="Name this frame style…"
-            value={presetName}
-            onChange={(e) => setPresetName(e.target.value)}
-            style={{
-              flex: 1,
-              padding: '6px 9px',
-              borderRadius: 8,
-              border: '1px solid var(--border-strong)',
-              background: 'var(--bg-paper)',
-              fontSize: 12,
-            }}
-          />
-          <button
-            className="btn"
-            onClick={() => {
-              void saveCurrentFrameAsPreset(presetName || `${frame.archetype} custom`);
-              setPresetName('');
-            }}
-          >
-            <BookmarkPlus size={14} /> Save
-          </button>
-        </div>
-
-        {framePresets.length > 0 && (
-          <div className="chip-grid">
-            {framePresets.map((fp) => (
-              <div
-                key={fp.id}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}
-              >
-                <button
-                  className="chip"
-                  onClick={() => applyFrameToLayer(layer.id, fp.frame)}
-                >
-                  {fp.name}
-                </button>
-                <button
-                  className="btn btn-ghost btn-icon"
-                  style={{ width: 22, height: 22 }}
-                  onClick={() => void deleteFramePreset(fp.id)}
-                  title="Delete preset"
-                >
-                  <Trash2 size={11} />
-                </button>
+            {frame.dateStamp.enabled && (
+              <div style={{ marginTop: 8 }}>
+                <input
+                  type="text"
+                  value={frame.dateStamp.text}
+                  onChange={(e) =>
+                    updatePhotoFrame(
+                      layer.id,
+                      { dateStamp: { ...frame.dateStamp, text: e.target.value } },
+                      false
+                    )
+                  }
+                  style={{
+                    width: '100%',
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border-strong)',
+                    background: 'var(--bg-surface)',
+                    fontFamily: 'var(--font-mono)',
+                    marginBottom: 8,
+                  }}
+                />
+                <div className="chip-grid">
+                  {(['quartz-led', 'film-code', 'handwritten'] as const).map((st) => (
+                    <button
+                      key={st}
+                      className={`chip ${frame.dateStamp.style === st ? 'active' : ''}`}
+                      style={{ padding: '3px 8px', fontSize: 11 }}
+                      onClick={() =>
+                        updatePhotoFrame(layer.id, { dateStamp: { ...frame.dateStamp, style: st } }, true)
+                      }
+                    >
+                      {st}
+                    </button>
+                  ))}
+                  <button
+                    className="chip"
+                    style={{ padding: '3px 8px', fontSize: 11 }}
+                    onClick={() =>
+                      updatePhotoFrame(
+                        layer.id,
+                        {
+                          dateStamp: {
+                            ...frame.dateStamp,
+                            position: frame.dateStamp.position === 'photo-br' ? 'chin-right' : 'photo-br',
+                          },
+                        },
+                        true
+                      )
+                    }
+                  >
+                    Pos: {frame.dateStamp.position === 'photo-br' ? 'Photo' : 'Chin'}
+                  </button>
+                </div>
               </div>
-            ))}
+            )}
           </div>
-        )}
-      </div>
+
+          {/* Physical Drop Shadow */}
+          <div className="fx-card">
+            <div className="fx-card-header">
+              <span style={{ fontWeight: 700, fontSize: 12 }}>Print Drop Shadow</span>
+              <button
+                className={`chip ${frame.shadow.enabled ? 'active' : ''}`}
+                style={{ padding: '3px 9px', fontSize: 11 }}
+                onClick={() =>
+                  updatePhotoFrame(
+                    layer.id,
+                    { shadow: { ...frame.shadow, enabled: !frame.shadow.enabled } },
+                    true
+                  )
+                }
+              >
+                {frame.shadow.enabled ? 'On' : 'Off'}
+              </button>
+            </div>
+            {frame.shadow.enabled && (
+              <div style={{ marginTop: 8 }}>
+                <div className="control-label-row">
+                  <span>Blur</span>
+                  <span className="control-value">{frame.shadow.blur}px</span>
+                </div>
+                <input
+                  type="range"
+                  className="analog-slider"
+                  min={4}
+                  max={80}
+                  value={frame.shadow.blur}
+                  onChange={(e) =>
+                    updatePhotoFrame(
+                      layer.id,
+                      { shadow: { ...frame.shadow, blur: Number(e.target.value) } },
+                      false
+                    )
+                  }
+                />
+                <div className="control-label-row" style={{ marginTop: 6 }}>
+                  <span>Depth Opacity</span>
+                  <span className="control-value">{Math.round(frame.shadow.opacity * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  className="analog-slider"
+                  min={0.05}
+                  max={0.75}
+                  step={0.02}
+                  value={frame.shadow.opacity}
+                  onChange={(e) =>
+                    updatePhotoFrame(
+                      layer.id,
+                      { shadow: { ...frame.shadow, opacity: Number(e.target.value) } },
+                      false
+                    )
+                  }
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Saved Custom Frame Presets ("My Frames") */}
+          <div className="control-group" style={{ marginTop: 14 }}>
+            <div className="control-label-row">
+              <span>My Saved Frames</span>
+              <span className="control-value">{framePresets.length}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+              <input
+                type="text"
+                placeholder="Name this frame style…"
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                style={{
+                  flex: 1,
+                  padding: '6px 9px',
+                  borderRadius: 8,
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--bg-paper)',
+                  fontSize: 12,
+                }}
+              />
+              <button
+                className="btn"
+                onClick={() => {
+                  void saveCurrentFrameAsPreset(presetName || `${frame.archetype} custom`);
+                  setPresetName('');
+                }}
+              >
+                <BookmarkPlus size={14} /> Save
+              </button>
+            </div>
+
+            {framePresets.length > 0 && (
+              <div className="chip-grid">
+                {framePresets.map((fp) => (
+                  <div
+                    key={fp.id}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                  >
+                    <button
+                      className="chip"
+                      onClick={() => applyFrameToLayer(layer.id, fp.frame)}
+                    >
+                      {fp.name}
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-icon"
+                      style={{ width: 22, height: 22 }}
+                      onClick={() => void deleteFramePreset(fp.id)}
+                      title="Delete preset"
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 };

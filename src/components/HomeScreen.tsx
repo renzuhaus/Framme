@@ -21,7 +21,9 @@ export const HomeScreen: React.FC = () => {
   const {
     projects,
     darkroom,
+    autoFrameNewPhotos,
     toggleDarkroom,
+    setAutoFrameNewPhotos,
     createProject,
     openTemplate,
     openProject,
@@ -428,6 +430,20 @@ export const HomeScreen: React.FC = () => {
                   />
                 </div>
               )}
+
+              <div className="toggle-row" style={{ marginBottom: 0 }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>Auto-Frame New Photos</div>
+                  <div style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+                    Turn off for raw frameless collages &amp; full-bleed VFX
+                  </div>
+                </div>
+                <button
+                  className={`toggle-switch ${autoFrameNewPhotos ? 'on' : ''}`}
+                  aria-label="Toggle Auto-Frame New Photos"
+                  onClick={() => setAutoFrameNewPhotos(!autoFrameNewPhotos)}
+                />
+              </div>
             </div>
             <div className="modal-footer">
               <button className="btn" onClick={() => setShowNewModal(false)}>

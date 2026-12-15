@@ -6,6 +6,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Film,
   ImagePlus,
   Lock,
   Trash2,
@@ -28,7 +29,15 @@ import {
 import { captureCameraPhoto, pickGalleryPhotos } from '../native/mediaBridge';
 
 export const AddInspector: React.FC = () => {
-  const { addPhotoLayer, addMultiplePhotos, addTextLayer, addStickerLayer } = useStudioStore();
+  const {
+    autoFrameNewPhotos,
+    setAutoFrameNewPhotos,
+    addPhotoLayer,
+    addMultiplePhotos,
+    addTextLayer,
+    addStickerLayer,
+    setShowSequenceModal,
+  } = useStudioStore();
 
   const handleGallery = async () => {
     const photos = await pickGalleryPhotos(true);
@@ -56,7 +65,7 @@ export const AddInspector: React.FC = () => {
           <span>Add Photos</span>
           <span className="control-value">MULTI-SELECT</span>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
           <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => void handleGallery()}>
             <ImagePlus size={15} /> Gallery Photos
           </button>
@@ -64,6 +73,21 @@ export const AddInspector: React.FC = () => {
             <Camera size={15} /> Snap
           </button>
         </div>
+        <div className="toggle-row" style={{ marginBottom: 8, padding: '7px 10px' }}>
+          <span style={{ fontSize: 12, fontWeight: 600 }}>Auto-Frame New Photos</span>
+          <button
+            className={`toggle-switch ${autoFrameNewPhotos ? 'on' : ''}`}
+            aria-label="Toggle Auto-Frame New Photos"
+            onClick={() => setAutoFrameNewPhotos(!autoFrameNewPhotos)}
+          />
+        </div>
+        <button
+          className="btn"
+          style={{ width: '100%', fontSize: 12 }}
+          onClick={() => setShowSequenceModal(true)}
+        >
+          <Film size={14} /> Burst Sequence / Stop-Motion Composer
+        </button>
       </div>
 
       <div className="control-group">

@@ -73,6 +73,8 @@ export interface FrameDateStamp {
 }
 
 export interface FrameConfig {
+  /** Master Frame ON/OFF toggle — when false, renders raw frameless image while remembering settings */
+  enabled?: boolean;
   archetype: FrameArchetype;
   borderTop: number; // fraction of photo width (0..0.35)
   borderSide: number;
@@ -93,23 +95,67 @@ export interface FrameConfig {
   filmCode: string;
 }
 
-export type FxCategory = 'magical' | 'elemental' | 'analog';
+export type FxCategory =
+  | 'practical'
+  | 'particles'
+  | 'light-lens'
+  | 'motion'
+  | 'retro-glitch'
+  | 'cleanup-comp';
 
 export type FxType =
-  | 'starburst'
+  // Practical & In-Camera VFX
+  | 'fire-wisps'
+  | 'explosion-pyro'
+  | 'smoke-plumes'
+  | 'water-splashes'
+  | 'light-painting'
+  | 'projection-map'
+  | 'reflection-fx'
+  // Particle & Simulation FX
+  | 'embers-ash'
+  | 'ash-disintegration'
+  | 'dust-debris'
   | 'fairy-dust'
+  | 'energy-trails'
+  | 'ink-cloud'
+  | 'god-rays'
+  | 'atmosphere'
+  // Light & Lens FX
+  | 'starburst'
+  | 'light-leak'
+  | 'prism-flare'
+  | 'relighting'
   | 'bokeh'
   | 'ethereal-glow'
-  | 'prism-flare'
-  | 'fire-wisps'
-  | 'embers-ash'
-  | 'atmosphere'
-  | 'light-leak'
+  | 'chromatic-aberration'
+  | 'rain-on-lens'
+  | 'neon-glow'
+  | 'halation'
   | 'film-grade'
   | 'film-grain'
-  | 'halation'
   | 'vignette'
-  | 'dust-scratches';
+  | 'dust-scratches'
+  | 'contact-shadow'
+  // Motion & Time-Based FX in Stills
+  | 'motion-blur'
+  | 'zoom-blur'
+  | 'light-trails'
+  | 'ghost-echo'
+  | 'action-streaks'
+  // Stylized & Retro FX
+  | 'glitch-datamosh'
+  | 'pixel-sort'
+  | 'vhs-tape'
+  | 'crt-scanlines'
+  | 'film-burn'
+  | 'duotone'
+  | 'infrared'
+  | 'thermal'
+  | 'night-vision'
+  | 'x-ray'
+  | 'comic-halftone'
+  | 'dreamscape';
 
 export type FxBlendMode =
   | 'screen'
@@ -117,7 +163,25 @@ export type FxBlendMode =
   | 'overlay'
   | 'soft-light'
   | 'source-over'
-  | 'color-dodge';
+  | 'color-dodge'
+  | 'multiply'
+  | 'lighten'
+  | 'darken'
+  | 'hard-light'
+  | 'difference'
+  | 'luminosity';
+
+export type LayerBlendMode =
+  | 'source-over'
+  | 'screen'
+  | 'multiply'
+  | 'overlay'
+  | 'lighten'
+  | 'darken'
+  | 'soft-light'
+  | 'hard-light'
+  | 'difference'
+  | 'luminosity';
 
 export interface FxManualPoint {
   id: string;
@@ -151,7 +215,7 @@ export interface FxLayer {
   angle: number; // 0..360
   glow: number; // 0..1
   threshold: number; // 0..1
-  speed: number; // 0.25..2
+  speed: number; // 0.25..3
   originX: number; // 0..1
   originY: number; // 0..1
   variant: string;
@@ -168,6 +232,53 @@ export interface InnerPhotoCrop {
   rotation: number; // degrees inside cutout
 }
 
+export interface LensPerspectiveConfig {
+  enabled: boolean;
+  distortion: number; // -0.5..0.5 barrel / pincushion
+  tiltX: number; // -0.35..0.35 horizontal keystone
+  tiltY: number; // -0.35..0.35 vertical keystone
+  glareReduce: number; // 0..1 highlight glare taming
+  colorMatchWarmth: number; // -1..1 lighting match
+  colorMatchExposure: number; // -1..1 lighting match
+}
+
+export interface ChromaKeyConfig {
+  enabled: boolean;
+  mode: 'chroma' | 'luma-dark' | 'luma-light';
+  keyColor: string;
+  tolerance: number; // 0.05..0.7
+  softness: number; // 0..0.4
+  spillSuppress: number; // 0..1
+}
+
+export type BuiltinSkyId =
+  | 'golden-sunset'
+  | 'aurora'
+  | 'milky-way'
+  | 'dramatic-storm'
+  | 'pastel-dusk'
+  | 'cyberpunk'
+  | 'custom';
+
+export interface SkyReplaceConfig {
+  enabled: boolean;
+  skyId: BuiltinSkyId;
+  customSkySrc?: string;
+  horizonY: number; // 0.15..0.85
+  feather: number; // 0.05..0.45
+  opacity: number; // 0..1
+  warmthBlend: number; // 0..1 blends sky tone into foreground
+}
+
+export interface ContactShadowConfig {
+  enabled: boolean;
+  offsetY: number; // -0.2..0.4
+  spreadX: number; // 0.2..1.2
+  height: number; // 0.04..0.35
+  blur: number; // 4..60
+  opacity: number; // 0..0.9
+}
+
 export interface BaseLayer {
   id: string;
   name: string;
@@ -177,6 +288,7 @@ export interface BaseLayer {
   height: number; // logical height
   rotation: number; // degrees
   opacity: number; // 0..1
+  blendMode?: LayerBlendMode;
   locked: boolean;
   visible: boolean;
   zIndex: number;
@@ -189,6 +301,20 @@ export interface PhotoLayer extends BaseLayer {
   innerCrop: InnerPhotoCrop;
   frame: FrameConfig;
   fx: FxLayer[];
+  /** Non-destructive painted cleanup overlay (healing/patch, clone stamp, skin smooth) */
+  cleanupOverlayUrl?: string;
+  /** Subject cutout alpha mask (from 1-tap offline AI ML Kit or manual cutout brush) */
+  cutoutMaskUrl?: string;
+  cutoutInverted?: boolean;
+  edgeFeather?: number; // 0..1
+  lensFix?: LensPerspectiveConfig;
+  chromaKey?: ChromaKeyConfig;
+  skyReplace?: SkyReplaceConfig;
+  contactShadow?: ContactShadowConfig;
+  /** Optional multi-photo sequence frames for Stop-Motion & Stroboscopic Action Composites */
+  sequenceFrames?: string[];
+  sequenceMode?: 'stroboscopic' | 'time-slice' | 'stop-motion';
+  sequenceFps?: number;
 }
 
 export interface TextLayer extends BaseLayer {
@@ -261,7 +387,9 @@ export interface SavedFxRecipe {
   fx: FxLayer[];
 }
 
-export type InspectorTab = 'frame' | 'fx' | 'add' | 'background' | 'layers';
+export type InspectorTab = 'frame' | 'fx' | 'cleanup' | 'composite' | 'add' | 'background' | 'layers';
+
+export type SheetState = 'collapsed' | 'half' | 'tall';
 
 export type CanvasInteractionMode =
   | 'select'
@@ -269,7 +397,13 @@ export type CanvasInteractionMode =
   | 'fx-origin'
   | 'fx-tap-point'
   | 'fx-mask-erase'
-  | 'fx-mask-paint';
+  | 'fx-mask-paint'
+  | 'cleanup-heal'
+  | 'cleanup-clone-pick'
+  | 'cleanup-clone-paint'
+  | 'cleanup-skin'
+  | 'cutout-erase'
+  | 'cutout-restore';
 
 export interface SnapGuide {
   orientation: 'v' | 'h';

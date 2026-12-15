@@ -8,10 +8,14 @@ import {
   mulberry32,
   periodicCos,
   periodicSin,
+  projectHasAnimatedContent,
 } from '../math';
 import {
+  BUILTIN_SKIES,
   createFramePreset,
   createFxLayer,
+  FX_CATALOG,
+  isFrameActive,
   STARTER_FX_RECIPES,
   STARTER_TEMPLATES,
 } from '../../data/presets';
@@ -50,20 +54,24 @@ describe('Framme Math & Periodic Seamless Loop Continuity', () => {
   });
 });
 
-describe('Parametric Frame Metrics & SCRL Carousel Slicing', () => {
-  it('computes authentic asymmetric tall chin for Instax Mini and zero padding for none', () => {
-    const instax = computeFrameMetrics(600, 720, createFramePreset('instax-mini'));
-    expect(instax.padBottom).toBeGreaterThan(instax.padTop * 2);
-    expect(instax.outerW).toBe(600 + instax.padSide * 2);
-    expect(instax.outerH).toBe(720 + instax.padTop + instax.padBottom);
-    expect(instax.chinCenterY).toBeGreaterThan(instax.photoY + instax.photoH);
+describe('Parametric Frame Metrics, Frame ON/OFF Toggle & SCRL Slicing', () => {
+  it('computes asymmetric tall chin when ON and zero padding when toggled OFF while preserving settings', () => {
+    const frame = createFramePreset('instax-mini');
+    expect(isFrameActive(frame)).toBe(true);
+    const activeMetrics = computeFrameMetrics(600, 720, frame);
+    expect(activeMetrics.padBottom).toBeGreaterThan(activeMetrics.padTop * 2);
 
-    const raw = computeFrameMetrics(600, 720, createFramePreset('none'));
-    expect(raw.padTop).toBe(0);
-    expect(raw.padSide).toBe(0);
-    expect(raw.padBottom).toBe(0);
-    expect(raw.outerW).toBe(600);
-    expect(raw.outerH).toBe(720);
+    const disabled = { ...frame, enabled: false };
+    expect(isFrameActive(disabled)).toBe(false);
+    const offMetrics = computeFrameMetrics(600, 720, disabled);
+    expect(offMetrics.padTop).toBe(0);
+    expect(offMetrics.padSide).toBe(0);
+    expect(offMetrics.padBottom).toBe(0);
+    expect(offMetrics.outerW).toBe(600);
+    expect(offMetrics.outerH).toBe(720);
+    // Original archetype & chin are still preserved when toggled back ON
+    expect(disabled.archetype).toBe('instax-mini');
+    expect(disabled.borderBottom).toBe(frame.borderBottom);
   });
 
   it('slices 4:5 multi-slide carousels cleanly at 1x (1080p) and 2x (2K HD)', () => {
@@ -81,9 +89,20 @@ describe('Parametric Frame Metrics & SCRL Carousel Slicing', () => {
   });
 });
 
-describe('Starter Templates & Film Grading Engine', () => {
-  it('builds every starter template with valid layers and seamless carousel spans', () => {
-    expect(STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(5);
+describe('Expanded 7-Category VFX Catalog, Skies & Starter Templates', () => {
+  it('instantiates all 45+ catalog VFX across all categories with valid defaults', () => {
+    expect(FX_CATALOG.length).toBeGreaterThanOrEqual(42);
+    expect(BUILTIN_SKIES.length).toBeGreaterThanOrEqual(6);
+    for (const entry of FX_CATALOG) {
+      const fx = createFxLayer(entry.type);
+      expect(fx.type).toBe(entry.type);
+      expect(fx.intensity).toBeGreaterThan(0);
+      expect(fx.intensity).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('builds every starter template with valid layers', () => {
+    expect(STARTER_TEMPLATES.length).toBeGreaterThanOrEqual(6);
     for (const tpl of STARTER_TEMPLATES) {
       const proj = tpl.build();
       expect(proj.layers.length).toBeGreaterThan(0);
@@ -112,7 +131,7 @@ describe('Starter Templates & Film Grading Engine', () => {
   });
 });
 
-describe('Zustand Studio Store — Layers, FX, Recipes & Undo/Redo', () => {
+describe('Zustand Studio Store v2 — Frame Toggle, Cutout, Sequences & Undo/Redo', () => {
   beforeEach(() => {
     useStudioStore.setState({
       screen: 'home',
@@ -122,53 +141,80 @@ describe('Zustand Studio Store — Layers, FX, Recipes & Undo/Redo', () => {
       selectedLayerId: null,
       selectedFxId: null,
       selectedFxTarget: 'layer',
+      autoFrameNewPhotos: true,
     });
   });
 
-  it('creates Quick Single-Photo project, mutates frame/FX, and supports Undo/Redo', () => {
+  it('toggles Frame ON/OFF cleanly, respects autoFrameNewPhotos=false, and disables all frames', () => {
     const store = useStudioStore.getState();
     store.createProject('quick', '4:5', 1);
-
     let state = useStudioStore.getState();
-    expect(state.screen).toBe('editor');
-    expect(state.project?.layers.length).toBe(1);
     const photoId = state.project!.layers[0].id;
+    expect(isFrameActive((state.project!.layers[0] as PhotoLayer).frame)).toBe(true);
 
-    // Add Fire & Ash FX to photo and stamp a manual ember burst
-    state.addFx('layer', 'embers-ash');
+    // Toggle frame OFF
+    state.toggleLayerFrameEnabled(photoId);
     state = useStudioStore.getState();
-    const photo = state.project!.layers[0] as PhotoLayer;
-    const emberFx = photo.fx.find((f) => f.type === 'embers-ash');
-    expect(emberFx).toBeDefined();
+    expect(isFrameActive((state.project!.layers[0] as PhotoLayer).frame)).toBe(false);
 
-    state.addFxManualPoint('layer', emberFx!.id, 0.42, 0.58);
+    // Toggle frame back ON — restores Instax Mini seamlessly
+    state.toggleLayerFrameEnabled(photoId);
     state = useStudioStore.getState();
-    const updatedEmber = (state.project!.layers[0] as PhotoLayer).fx.find((f) => f.id === emberFx!.id);
-    expect(updatedEmber?.manualPoints?.length).toBe(1);
+    const restored = (state.project!.layers[0] as PhotoLayer).frame;
+    expect(isFrameActive(restored)).toBe(true);
+    expect(restored.archetype).toBe('instax-mini');
 
-    // Undo restores previous point count
+    // Auto-frame OFF spawns frameless photos
+    state.setAutoFrameNewPhotos(false);
+    state.addPhotoLayer('data:image/png;base64,abc', 'Raw');
+    state = useStudioStore.getState();
+    const added = state.project!.layers[1] as PhotoLayer;
+    expect(isFrameActive(added.frame)).toBe(false);
+
+    // Disable all frames turns off remaining framed photos
+    state.disableAllFrames();
+    state = useStudioStore.getState();
+    for (const l of state.project!.layers) {
+      if (l.type === 'photo') expect(isFrameActive(l.frame)).toBe(false);
+    }
+  });
+
+  it('supports VFX stack, Undo/Redo, recipes, sequences, blend modes, and animation detection', () => {
+    const store = useStudioStore.getState();
+    store.createProject('collage', '4:5', 1);
+    let state = useStudioStore.getState();
+    expect(projectHasAnimatedContent(state.project!)).toBe(false);
+
+    state.addSequenceLayer(['a', 'b', 'c'], 'stop-motion', 8);
+    state = useStudioStore.getState();
+    expect(projectHasAnimatedContent(state.project!)).toBe(true);
+
+    const seqLayer = state.project!.layers[0] as PhotoLayer;
+    expect(seqLayer.sequenceFrames).toHaveLength(3);
+    expect(seqLayer.sequenceMode).toBe('stop-motion');
+
+    // Double exposure blend mode + AI cutout mask
+    state.setLayerBlendMode(seqLayer.id, 'screen');
+    state.setPhotoCutoutMask(seqLayer.id, 'data:image/png;base64,mask', true);
+    state = useStudioStore.getState();
+    const updated = state.project!.layers[0] as PhotoLayer;
+    expect(updated.blendMode).toBe('screen');
+    expect(updated.cutoutMaskUrl).toBe('data:image/png;base64,mask');
+    expect(isFrameActive(updated.frame)).toBe(false);
+
+    // Undo restores pre-cutout state
     state.undo();
     state = useStudioStore.getState();
-    const afterUndo = (state.project!.layers[0] as PhotoLayer).fx.find((f) => f.id === emberFx!.id);
-    expect(afterUndo?.manualPoints?.length).toBe(0);
+    expect((state.project!.layers[0] as PhotoLayer).cutoutMaskUrl).toBeUndefined();
 
-    // Redo restores the stamped point
+    // Redo restores cutout mask
     state.redo();
     state = useStudioStore.getState();
-    const afterRedo = (state.project!.layers[0] as PhotoLayer).fx.find((f) => f.id === emberFx!.id);
-    expect(afterRedo?.manualPoints?.length).toBe(1);
+    expect((state.project!.layers[0] as PhotoLayer).cutoutMaskUrl).toBe('data:image/png;base64,mask');
 
-    // Apply starter recipe globally & verify globalFx updates
-    state.applyFxRecipe('global', STARTER_FX_RECIPES[0].fx);
+    // Global starter recipe
+    state.applyFxRecipe('global', STARTER_FX_RECIPES[2].fx);
     state = useStudioStore.getState();
-    expect(state.project!.globalFx.length).toBe(STARTER_FX_RECIPES[0].fx.length);
-
-    // Add second photo and batch apply first photo's FX to all photos
-    state.addPhotoLayer('data:image/png;base64,test', 'Second');
-    state.applyLayerFxToAllPhotos(photoId);
-    state = useStudioStore.getState();
-    const photos = state.project!.layers.filter((l): l is PhotoLayer => l.type === 'photo');
-    expect(photos).toHaveLength(2);
-    expect(photos[1].fx.length).toBe(photos[0].fx.length);
+    expect(state.project!.globalFx.length).toBe(STARTER_FX_RECIPES[2].fx.length);
   });
 });

@@ -1,4 +1,4 @@
-import type { FxLayer } from '../types/studio';
+import type { FxLayer, FxType } from '../types/studio';
 import {
   clamp,
   hexToRgb,
@@ -11,16 +11,70 @@ import {
   TWO_PI,
 } from './math';
 import { detectBrightHighlights, getCachedImage, type HighlightPeak } from './imageCache';
+import {
+  renderActionStreaksFx,
+  renderAshDisintegrationFx,
+  renderContactShadowFx,
+  renderDustDebrisFx,
+  renderEnergyTrailsFx,
+  renderExplosionPyroFx,
+  renderFilmBurnFx,
+  renderGodRaysFx,
+  renderInkCloudFx,
+  renderLightPaintingFx,
+  renderLightTrailsFx,
+  renderProjectionMapFx,
+  renderRainOnLensFx,
+  renderRelightingFx,
+  renderSmokePlumesFx,
+  renderWaterSplashesFx,
+} from './fxPractical';
+import {
+  applyChromaticAberrationFx,
+  applyComicHalftoneFx,
+  applyCrtScanlinesFx,
+  applyDreamscapeFx,
+  applyDuotoneFx,
+  applyGhostEchoFx,
+  applyGlitchDatamoshFx,
+  applyInfraredFx,
+  applyMotionBlurFx,
+  applyNeonGlowFx,
+  applyNightVisionFx,
+  applyPixelSortFx,
+  applyReflectionFx,
+  applyThermalFx,
+  applyVhsTapeFx,
+  applyXRayFx,
+  applyZoomBlurFx,
+} from './fxPixel';
 
-// Reusable scratch canvases to keep 60fps preview allocation-light
 let fxScratchCanvas: HTMLCanvasElement | null = null;
-let grainTileCache = new Map<string, HTMLCanvasElement>();
+const grainTileCache = new Map<string, HTMLCanvasElement>();
+
+const IMAGE_MUTATING_FX = new Set<FxType>([
+  'reflection-fx',
+  'motion-blur',
+  'zoom-blur',
+  'ghost-echo',
+  'chromatic-aberration',
+  'neon-glow',
+  'glitch-datamosh',
+  'pixel-sort',
+  'vhs-tape',
+  'crt-scanlines',
+  'duotone',
+  'infrared',
+  'thermal',
+  'night-vision',
+  'x-ray',
+  'comic-halftone',
+  'dreamscape',
+]);
 
 function getFxScratch(w: number, h: number): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  if (!fxScratchCanvas) {
-    fxScratchCanvas = document.createElement('canvas');
-  }
+  if (!fxScratchCanvas) fxScratchCanvas = document.createElement('canvas');
   const cw = Math.max(1, Math.round(w));
   const ch = Math.max(1, Math.round(h));
   if (fxScratchCanvas.width !== cw || fxScratchCanvas.height !== ch) {
@@ -79,7 +133,6 @@ function drawStarburstSpike(
   ctx.translate(x, y);
   ctx.rotate(rotationRad);
 
-  // Soft circular glow aura
   const haloR = radius * (0.42 + glow * 0.45);
   const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, haloR);
   halo.addColorStop(0, `rgba(255, 255, 255, ${clamp(alpha * 0.95, 0, 1)})`);
@@ -91,7 +144,6 @@ function drawStarburstSpike(
   ctx.arc(0, 0, haloR, 0, TWO_PI);
   ctx.fill();
 
-  // Tapered diffraction rays with delicate chromatic edge tips
   const halfArms = Math.max(2, Math.floor(spikeCount / 2));
   for (let i = 0; i < halfArms; i++) {
     const armAngle = (Math.PI * i) / halfArms;
@@ -102,7 +154,6 @@ function drawStarburstSpike(
     ctx.save();
     ctx.rotate(armAngle);
 
-    // Subtle rainbow diffraction tips
     const prismGrad = ctx.createLinearGradient(-armLen, 0, armLen, 0);
     prismGrad.addColorStop(0, 'rgba(125, 211, 252, 0)');
     prismGrad.addColorStop(0.18, rgba(color2, alpha * 0.42));
@@ -118,7 +169,6 @@ function drawStarburstSpike(
     ctx.closePath();
     ctx.fill();
 
-    // Hot inner white core spike
     const coreGrad = ctx.createLinearGradient(-armLen * 0.65, 0, armLen * 0.65, 0);
     coreGrad.addColorStop(0, 'rgba(255,255,255,0)');
     coreGrad.addColorStop(0.5, `rgba(255,255,255,${clamp(alpha * 0.95, 0, 1)})`);
@@ -133,20 +183,14 @@ function drawStarburstSpike(
     ctx.restore();
   }
 
-  // Hot white star center
   ctx.fillStyle = `rgba(255, 255, 255, ${clamp(alpha, 0, 1)})`;
   ctx.beginPath();
   ctx.arc(0, 0, Math.max(1.6, radius * 0.055), 0, TWO_PI);
   ctx.fill();
-
   ctx.restore();
 }
 
-function drawBokehShape(
-  ctx: CanvasRenderingContext2D,
-  shape: string,
-  r: number
-) {
+function drawBokehShape(ctx: CanvasRenderingContext2D, shape: string, r: number) {
   ctx.beginPath();
   if (shape === 'hex') {
     for (let i = 0; i < 6; i++) {
@@ -191,28 +235,15 @@ function renderStarburstFx(
   const autoCount = Math.round(4 + fx.density * 14);
   const baseRot = (fx.angle * Math.PI) / 180;
 
-  // 1. Highlight-reactive glints detected from actual bright areas
   const activePeaks = highlights.slice(0, autoCount);
-  activePeaks.forEach((pk, idx) => {
+  activePeaks.forEach((pk) => {
     const phase = rand();
     const twinkle = 0.58 + 0.42 * (0.5 + 0.5 * periodicSin(t, fx.speed, phase));
     const r = baseRadius * (0.55 + pk.brightness * 0.65) * (0.75 + 0.25 * twinkle);
     const rot = baseRot + periodicSin(t, 1, phase) * 0.16;
-    drawStarburstSpike(
-      ctx,
-      pk.x * w,
-      pk.y * h,
-      r,
-      spikes,
-      rot,
-      fx.color,
-      fx.color2,
-      fx.intensity * twinkle,
-      fx.glow
-    );
+    drawStarburstSpike(ctx, pk.x * w, pk.y * h, r, spikes, rot, fx.color, fx.color2, fx.intensity * twinkle, fx.glow);
   });
 
-  // 2. If few bright spots exist (dark image), sprinkle subtle procedural glints
   const remaining = Math.max(0, Math.round(autoCount * 0.55) - activePeaks.length);
   for (let i = 0; i < remaining; i++) {
     const x = (0.08 + rand() * 0.84) * w;
@@ -234,7 +265,6 @@ function renderStarburstFx(
     );
   }
 
-  // 3. User's manual tap-placed hero glints
   (fx.manualPoints ?? []).forEach((pt, idx) => {
     const phase = (idx * 0.23) % 1;
     const twinkle = 0.72 + 0.28 * (0.5 + 0.5 * periodicSin(t, fx.speed, phase));
@@ -253,15 +283,9 @@ function renderStarburstFx(
   });
 }
 
-function renderFairyDustFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderFairyDustFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const rand = mulberry32(fx.seed);
-  const count = Math.round(36 + fx.density * 130);
+  const count = Math.round(32 + fx.density * 110);
   const rad = (fx.angle * Math.PI) / 180;
   const vx = Math.cos(rad);
   const vy = Math.sin(rad);
@@ -274,10 +298,7 @@ function renderFairyDustFx(
   };
   const colors = palettes[fx.variant] ?? palettes.iridescent;
 
-  // Flowing soft magical dust ribbon curve
-  ctx.save();
-  const ribbonCount = 2;
-  for (let r = 0; r < ribbonCount; r++) {
+  for (let r = 0; r < 2; r++) {
     const yBase = h * (0.28 + r * 0.42);
     const wave = periodicSin(t, 1, r * 0.45) * h * 0.05;
     const grad = ctx.createLinearGradient(0, yBase - 80, w, yBase + 80);
@@ -290,17 +311,9 @@ function renderFairyDustFx(
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(-w * 0.08, yBase + wave);
-    ctx.bezierCurveTo(
-      w * 0.32,
-      yBase - h * 0.14 - wave,
-      w * 0.68,
-      yBase + h * 0.16 + wave,
-      w * 1.08,
-      yBase - wave * 0.5
-    );
+    ctx.bezierCurveTo(w * 0.32, yBase - h * 0.14 - wave, w * 0.68, yBase + h * 0.16 + wave, w * 1.08, yBase - wave * 0.5);
     ctx.stroke();
   }
-  ctx.restore();
 
   for (let i = 0; i < count; i++) {
     const x0 = rand();
@@ -318,11 +331,9 @@ function renderFairyDustFx(
     const alpha = fx.intensity * (0.35 + 0.65 * fade) * twinkle;
     const r = baseSize * depth * (0.55 + rand() * 0.9);
     const col = colors[i % colors.length];
-
     const cx = px * w;
     const cy = py * h;
 
-    // Soft glow
     const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * (2.2 + fx.glow * 2.4));
     g.addColorStop(0, `rgba(255,255,255,${clamp(alpha, 0, 1)})`);
     g.addColorStop(0.35, rgba(col, alpha * 0.65));
@@ -332,20 +343,13 @@ function renderFairyDustFx(
     ctx.arc(cx, cy, r * (2.2 + fx.glow * 2.4), 0, TWO_PI);
     ctx.fill();
 
-    // Every 5th mote gets a crisp micro-diamond glint
     if (i % 5 === 0) {
       drawStarburstSpike(ctx, cx, cy, r * 3.6, 4, phase * Math.PI, col, '#FFFFFF', alpha * 0.9, 0.5);
     }
   }
 }
 
-function renderBokehFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderBokehFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const rand = mulberry32(fx.seed);
   const count = Math.round(10 + fx.density * 26);
   const maxR = Math.min(w, h) * (0.04 + fx.size * 0.11);
@@ -354,8 +358,7 @@ function renderBokehFx(
     const x0 = rand();
     const y0 = rand();
     const phase = rand();
-    const sizeK = 0.32 + rand() * 0.85;
-    const r = maxR * sizeK;
+    const r = maxR * (0.32 + rand() * 0.85);
     const col = i % 3 === 0 ? fx.color2 : i % 3 === 1 ? fx.color : '#FFF6DC';
 
     const cx = (x0 + periodicSin(t, 1, phase) * 0.035) * w;
@@ -384,13 +387,7 @@ function renderBokehFx(
   }
 }
 
-function renderEtherealGlowFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderEtherealGlowFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const pulse = 0.84 + 0.16 * (0.5 + 0.5 * periodicSin(t, fx.speed, 0.1));
   const ox = fx.originX * w;
   const oy = fx.originY * h;
@@ -417,7 +414,6 @@ function renderEtherealGlowFx(
   ctx.fillRect(0, 0, w, h);
 
   if (fx.variant === 'aura') {
-    // Concentric subtle spell rings
     for (let i = 0; i < 3; i++) {
       const p = loopProgress(t, fx.speed, i / 3);
       const ringR = rad * (0.12 + p * 0.7);
@@ -431,13 +427,7 @@ function renderEtherealGlowFx(
   }
 }
 
-function renderPrismFlareFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderPrismFlareFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const ox = fx.originX * w;
   const oy = fx.originY * h;
   const cx = w * 0.5;
@@ -446,7 +436,6 @@ function renderPrismFlareFx(
   const pulse = 0.85 + 0.15 * periodicSin(t, fx.speed, 0);
   const flareR = maxDim * (0.24 + fx.size * 0.35);
 
-  // Hot source core
   const core = ctx.createRadialGradient(ox, oy, 0, ox, oy, flareR * 0.72);
   core.addColorStop(0, `rgba(255,255,255,${clamp(fx.intensity * 0.92 * pulse, 0, 1)})`);
   core.addColorStop(0.28, rgba(fx.color, fx.intensity * 0.55));
@@ -457,7 +446,6 @@ function renderPrismFlareFx(
   ctx.arc(ox, oy, flareR * 0.72, 0, TWO_PI);
   ctx.fill();
 
-  // Anamorphic / crystal streak through origin
   ctx.save();
   ctx.translate(ox, oy);
   ctx.rotate(((fx.angle - 32) * Math.PI) / 180);
@@ -475,7 +463,6 @@ function renderPrismFlareFx(
   ctx.fill();
   ctx.restore();
 
-  // Spectral rainbow prism arcs & optical axis lens ghosts
   if (fx.variant !== 'anamorphic') {
     const spectrum = ['#FF6B6B', '#FFD166', '#4ADE80', '#38BDF8', '#A78BFA'];
     spectrum.forEach((col, i) => {
@@ -488,9 +475,7 @@ function renderPrismFlareFx(
       ctx.stroke();
     });
 
-    // Optical axis ghosts
-    const ghosts = [0.42, 0.82, 1.32, 1.68];
-    ghosts.forEach((k, idx) => {
+    [0.42, 0.82, 1.32, 1.68].forEach((k, idx) => {
       const gx = lerp(ox, cx + (cx - ox) * 0.9, k * 0.55);
       const gy = lerp(oy, cy + (cy - oy) * 0.9, k * 0.55);
       const gr = flareR * (0.08 + (idx % 2) * 0.07);
@@ -507,13 +492,7 @@ function renderPrismFlareFx(
   }
 }
 
-function renderFireWispsFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderFireWispsFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const rand = mulberry32(fx.seed);
   const flameCount = Math.round(10 + fx.density * 22);
   const heightScale = 0.22 + fx.size * 0.42;
@@ -523,7 +502,6 @@ function renderFireWispsFx(
     const oy = fx.originY * h;
     const maxR = Math.min(w, h) * (0.22 + fx.size * 0.34);
 
-    // Ambient fire core glow
     const ambient = ctx.createRadialGradient(ox, oy, 0, ox, oy, maxR * 1.4);
     ambient.addColorStop(0, rgba('#FFFFFF', fx.intensity * 0.55));
     ambient.addColorStop(0.28, rgba(fx.color2, fx.intensity * 0.52));
@@ -560,7 +538,6 @@ function renderFireWispsFx(
     return;
   }
 
-  // Bottom / Border warm ambient heat wash
   const baseGrad = ctx.createLinearGradient(0, h, 0, h * (1 - heightScale * 1.3));
   baseGrad.addColorStop(0, rgba(fx.color, fx.intensity * 0.52));
   baseGrad.addColorStop(0.45, rgba(fx.color2, fx.intensity * 0.18));
@@ -568,12 +545,10 @@ function renderFireWispsFx(
   ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Rising layered organic flame wisps
   for (let i = 0; i < flameCount; i++) {
     const xPos = ((i + 0.5) / flameCount + (rand() - 0.5) * 0.08) * w;
     const phase = rand();
-    const tongueH =
-      h * heightScale * (0.45 + rand() * 0.85) * (0.82 + 0.2 * periodicSin(t, fx.speed, phase));
+    const tongueH = h * heightScale * (0.45 + rand() * 0.85) * (0.82 + 0.2 * periodicSin(t, fx.speed, phase));
     const tongueW = (w / flameCount) * (1.2 + rand() * 1.4);
     const sway1 = periodicSin(t, fx.speed, phase) * tongueW * 0.55;
     const sway2 = periodicCos(t, fx.speed * 2, phase) * tongueW * 0.35;
@@ -607,7 +582,6 @@ function renderFireWispsFx(
     ctx.fill();
   }
 
-  // Border variant adds glowing flame rim on left & right sides
   if (fx.variant === 'border') {
     const sideW = w * (0.09 + fx.size * 0.12);
     const leftG = ctx.createLinearGradient(0, 0, sideW, 0);
@@ -624,13 +598,7 @@ function renderFireWispsFx(
   }
 }
 
-function renderEmbersAshFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderEmbersAshFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const rand = mulberry32(fx.seed);
   const rad = (fx.angle * Math.PI) / 180;
   const vx = Math.cos(rad);
@@ -644,12 +612,11 @@ function renderEmbersAshFx(
   const emberCol2 = isBlue ? '#E0F2FE' : isMagenta ? '#FDE68A' : fx.color2;
   const ashColor = isBlue ? '#1E293B' : '#1E1A18';
 
-  const total = Math.round(28 + fx.density * 95);
+  const total = Math.round(28 + fx.density * 85);
   const ashCount = Math.round(total * (isAshHeavy ? 0.65 : 0.36));
   const emberCount = total - ashCount;
   const baseSize = Math.min(w, h) * (0.0045 + fx.size * 0.012);
 
-  // 1. Tumbling Matte Charcoal Ash Flakes (normal blend)
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   for (let i = 0; i < ashCount; i++) {
@@ -663,8 +630,7 @@ function renderEmbersAshFx(
     const px = (((x0 + vx * prog * drift + periodicSin(t, 1, phase) * 0.045) % 1) + 1) % 1;
     const py = (((y0 + vy * prog * drift + periodicCos(t, 1, phase) * 0.025) % 1) + 1) % 1;
 
-    const edgeFade = Math.sin(prog * Math.PI);
-    const alpha = fx.intensity * (0.32 + 0.48 * edgeFade);
+    const alpha = fx.intensity * (0.32 + 0.48 * Math.sin(prog * Math.PI));
     const sz = baseSize * (1.1 + rand() * 1.4) * depth;
 
     ctx.save();
@@ -682,7 +648,6 @@ function renderEmbersAshFx(
     ctx.closePath();
     ctx.fill();
 
-    // Faint warm ember rim on select ash flakes
     if (i % 4 === 0 && !isAshHeavy) {
       ctx.strokeStyle = rgba(emberCol1, alpha * 0.65);
       ctx.lineWidth = Math.max(1, sz * 0.16);
@@ -692,7 +657,6 @@ function renderEmbersAshFx(
   }
   ctx.restore();
 
-  // 2. Glowing Rising Fire Embers with Velocity Motion Streaks (additive blend!)
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (let i = 0; i < emberCount; i++) {
@@ -716,7 +680,6 @@ function renderEmbersAshFx(
     const cy = py * h;
     const streakLen = sz * (2.6 + fx.glow * 3.8);
 
-    // Outer fiery halo
     const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, sz * (2.8 + fx.glow * 3.0));
     halo.addColorStop(0, rgba('#FFFFFF', alpha * 0.95));
     halo.addColorStop(0.28, rgba(emberCol2, alpha * 0.75));
@@ -727,7 +690,6 @@ function renderEmbersAshFx(
     ctx.arc(cx, cy, sz * (2.8 + fx.glow * 3.0), 0, TWO_PI);
     ctx.fill();
 
-    // Hot streak tail aligned with wind direction
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(rad);
@@ -742,7 +704,6 @@ function renderEmbersAshFx(
     ctx.restore();
   }
 
-  // 3. Tap-placed Hero Ember Bursts
   (fx.manualPoints ?? []).forEach((pt, idx) => {
     const cx = pt.x * w;
     const cy = pt.y * h;
@@ -761,25 +722,16 @@ function renderEmbersAshFx(
       const a = (TWO_PI * k) / 7 + idx;
       const p = loopProgress(t, fx.speed, (k * 0.14 + idx * 0.2) % 1);
       const dist = burstR * (0.15 + p * 0.95);
-      const sx = cx + Math.cos(a) * dist;
-      const sy = cy + Math.sin(a) * dist;
       ctx.fillStyle = rgba(emberCol2, fx.intensity * Math.sin(p * Math.PI));
       ctx.beginPath();
-      ctx.arc(sx, sy, Math.max(2, baseSize * 0.7), 0, TWO_PI);
+      ctx.arc(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, Math.max(2, baseSize * 0.7), 0, TWO_PI);
       ctx.fill();
     }
   });
-
   ctx.restore();
 }
 
-function renderAtmosphereFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderAtmosphereFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const rand = mulberry32(fx.seed);
 
   if (fx.variant === 'mist') {
@@ -802,7 +754,7 @@ function renderAtmosphereFx(
     return;
   }
 
-  const count = Math.round(24 + fx.density * 72);
+  const count = Math.round(fx.variant === 'rain' ? 45 + fx.density * 110 : 24 + fx.density * 70);
   const rad = (fx.angle * Math.PI) / 180;
   const vx = Math.cos(rad);
   const vy = Math.sin(rad);
@@ -813,17 +765,29 @@ function renderAtmosphereFx(
     const y0 = rand();
     const phase = rand();
     const depth = 0.45 + rand() * 0.85;
-    const prog = loopProgress(t, fx.speed, phase);
+    const prog = loopProgress(t, fx.variant === 'rain' ? fx.speed * 2 : fx.speed, phase);
 
-    const px = (((x0 + vx * prog * 0.45 * depth + periodicSin(t, 1, phase) * 0.04) % 1) + 1) % 1;
-    const py = (((y0 + vy * prog * 0.45 * depth) % 1) + 1) % 1;
-    const alpha = fx.intensity * (0.4 + 0.6 * Math.sin(prog * Math.PI));
+    const px = (((x0 + vx * prog * (fx.variant === 'rain' ? 0.9 : 0.45) * depth + (fx.variant === 'rain' ? 0 : periodicSin(t, 1, phase) * 0.04)) % 1) + 1) % 1;
+    const py = (((y0 + vy * prog * (fx.variant === 'rain' ? 0.9 : 0.45) * depth) % 1) + 1) % 1;
+    const alpha = fx.intensity * (0.35 + 0.65 * Math.sin(prog * Math.PI));
     const sz = baseSize * depth;
 
     ctx.save();
     ctx.translate(px * w, py * h);
 
-    if (fx.variant === 'petals') {
+    if (fx.variant === 'rain') {
+      ctx.rotate(rad);
+      const len = sz * (3.2 + fx.size * 3.8);
+      const rg = ctx.createLinearGradient(-len, 0, 0, 0);
+      rg.addColorStop(0, 'rgba(255,255,255,0)');
+      rg.addColorStop(1, rgba(fx.color, alpha * 0.85));
+      ctx.strokeStyle = rg;
+      ctx.lineWidth = Math.max(1, depth * 1.6);
+      ctx.beginPath();
+      ctx.moveTo(-len, 0);
+      ctx.lineTo(0, 0);
+      ctx.stroke();
+    } else if (fx.variant === 'petals') {
       ctx.rotate(phase * TWO_PI + prog * TWO_PI);
       ctx.scale(1, 0.55 + 0.45 * Math.abs(periodicCos(t, 1, phase)));
       const pg = ctx.createRadialGradient(-sz * 0.2, -sz * 0.2, 0, 0, 0, sz * 1.2);
@@ -838,7 +802,6 @@ function renderAtmosphereFx(
       ctx.closePath();
       ctx.fill();
     } else {
-      // Soft glowing snow
       const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, sz);
       sg.addColorStop(0, `rgba(255,255,255,${clamp(alpha, 0, 1)})`);
       sg.addColorStop(0.55, rgba(fx.color2, alpha * 0.6));
@@ -852,20 +815,13 @@ function renderAtmosphereFx(
   }
 }
 
-function renderLightLeakFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderLightLeakFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const ox = fx.originX * w;
   const oy = fx.originY * h;
   const maxDim = Math.max(w, h);
   const pulse = 0.86 + 0.14 * (0.5 + 0.5 * periodicSin(t, fx.speed, 0.2));
   const r1 = maxDim * (0.45 + fx.size * 0.55);
 
-  // Primary rich film burn
   const g1 = ctx.createRadialGradient(ox, oy, 0, ox, oy, r1);
   g1.addColorStop(0, rgba(fx.color2, fx.intensity * 0.82 * pulse));
   g1.addColorStop(0.35, rgba(fx.color, fx.intensity * 0.62 * pulse));
@@ -874,7 +830,6 @@ function renderLightLeakFx(
   ctx.fillStyle = g1;
   ctx.fillRect(0, 0, w, h);
 
-  // Directional organic streak band
   ctx.save();
   ctx.translate(ox, oy);
   ctx.rotate((fx.angle * Math.PI) / 180);
@@ -901,23 +856,14 @@ function renderLightLeakFx(
 }
 
 export function buildFilmGradeCssFilter(fx: FxLayer): string {
-  const tone = fx.tone ?? {
-    exposure: 0,
-    contrast: 0,
-    warmth: 0,
-    tint: 0,
-    saturation: 0,
-    fade: 0,
-  };
-
+  const tone = fx.tone ?? { exposure: 0, contrast: 0, warmth: 0, tint: 0, saturation: 0, fade: 0 };
   let brightness = 1 + tone.exposure * 0.45;
   let contrast = 1 + tone.contrast * 0.45;
   let saturate = 1 + tone.saturation * 0.75;
   let sepia = Math.max(0, tone.warmth * 0.35);
   let hueRotate = tone.tint * 28;
-
-  // Profile base shifts scaled by fx.intensity
   const k = fx.intensity;
+
   switch (fx.variant) {
     case 'instax-soft':
       brightness += 0.05 * k;
@@ -961,16 +907,10 @@ export function buildFilmGradeCssFilter(fx: FxLayer): string {
   return `brightness(${clamp(brightness, 0.3, 2).toFixed(3)}) contrast(${clamp(contrast, 0.4, 2.2).toFixed(3)}) saturate(${clamp(saturate, 0, 2.4).toFixed(3)}) sepia(${clamp(sepia, 0, 1).toFixed(3)}) hue-rotate(${hueRotate.toFixed(1)}deg)`;
 }
 
-function renderFilmGradeOverlay(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer
-) {
+function renderFilmGradeOverlay(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer) {
   const tone = fx.tone ?? { exposure: 0, contrast: 0, warmth: 0, tint: 0, saturation: 0, fade: 0 };
   const fade = clamp(tone.fade + (fx.variant === 'instax-soft' ? 0.1 : fx.variant === 'pastel-dream' ? 0.14 : 0), 0, 0.6);
 
-  // Matte lifted blacks (classic instant film look)
   if (fade > 0.01) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighten';
@@ -978,8 +918,6 @@ function renderFilmGradeOverlay(
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
   }
-
-  // Subtle split-tone tint for specific film stocks
   if (fx.variant === 'cinestill') {
     ctx.save();
     ctx.globalCompositeOperation = 'soft-light';
@@ -1001,17 +939,10 @@ function renderFilmGradeOverlay(
   }
 }
 
-function renderFilmGrainFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderFilmGrainFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const frameJitter = Math.floor(loopProgress(t, 4, 0) * 8);
   const tile = getGrainTile(fx.variant || 'medium', fx.seed + frameJitter);
   if (!tile) return;
-
   const pattern = ctx.createPattern(tile, 'repeat');
   if (!pattern) return;
 
@@ -1022,13 +953,7 @@ function renderFilmGrainFx(
   ctx.restore();
 }
 
-function renderHalationFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  highlights: HighlightPeak[]
-) {
+function renderHalationFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, highlights: HighlightPeak[]) {
   const radius = Math.min(w, h) * (0.07 + fx.size * 0.12);
   highlights.slice(0, 12).forEach((pk) => {
     const cx = pk.x * w;
@@ -1044,12 +969,7 @@ function renderHalationFx(
   });
 }
 
-function renderVignetteFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer
-) {
+function renderVignetteFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer) {
   const cx = w * 0.5;
   const cy = h * 0.5;
   const outerR = Math.hypot(cx, cy);
@@ -1061,20 +981,13 @@ function renderVignetteFx(
   ctx.fillRect(0, 0, w, h);
 }
 
-function renderDustScratchesFx(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  fx: FxLayer,
-  t: number
-) {
+function renderDustScratchesFx(ctx: CanvasRenderingContext2D, w: number, h: number, fx: FxLayer, t: number) {
   const stepSeed = fx.seed + Math.floor(loopProgress(t, 2, 0) * 6);
   const rand = mulberry32(stepSeed);
   const specks = Math.round(28 + fx.density * 85);
   const hairs = Math.round(2 + fx.density * 7);
   const col = fx.color || '#F5EFE2';
 
-  // Micro dust particles
   for (let i = 0; i < specks; i++) {
     const x = rand() * w;
     const y = rand() * h;
@@ -1085,7 +998,6 @@ function renderDustScratchesFx(
     ctx.fill();
   }
 
-  // Delicate curved negative hairs & vertical scratch lines
   ctx.strokeStyle = rgba(col, fx.intensity * 0.42);
   ctx.lineCap = 'round';
   for (let i = 0; i < hairs; i++) {
@@ -1095,11 +1007,9 @@ function renderDustScratchesFx(
     ctx.lineWidth = 0.8 + rand() * 1.4;
     ctx.beginPath();
     if (i % 2 === 0) {
-      // Fine curved fiber
       ctx.moveTo(x, y);
       ctx.quadraticCurveTo(x + (rand() - 0.5) * len, y + (rand() - 0.5) * len, x + (rand() - 0.5) * len, y + len * 0.6);
     } else {
-      // Faint film transport vertical scratch
       ctx.moveTo(x, y);
       ctx.lineTo(x + (rand() - 0.5) * 4, y + len * 2.1);
     }
@@ -1113,7 +1023,8 @@ function drawFxCore(
   h: number,
   fx: FxLayer,
   t: number,
-  highlights: HighlightPeak[]
+  highlights: HighlightPeak[],
+  isPreview: boolean
 ) {
   switch (fx.type) {
     case 'starburst':
@@ -1134,11 +1045,56 @@ function drawFxCore(
     case 'fire-wisps':
       renderFireWispsFx(ctx, w, h, fx, t);
       break;
+    case 'explosion-pyro':
+      renderExplosionPyroFx(ctx, w, h, fx, t);
+      break;
+    case 'smoke-plumes':
+      renderSmokePlumesFx(ctx, w, h, fx, t);
+      break;
+    case 'water-splashes':
+      renderWaterSplashesFx(ctx, w, h, fx, t);
+      break;
+    case 'light-painting':
+      renderLightPaintingFx(ctx, w, h, fx, t);
+      break;
+    case 'projection-map':
+      renderProjectionMapFx(ctx, w, h, fx);
+      break;
+    case 'reflection-fx':
+      applyReflectionFx(ctx, w, h, fx, t);
+      break;
     case 'embers-ash':
       renderEmbersAshFx(ctx, w, h, fx, t);
       break;
+    case 'ash-disintegration':
+      renderAshDisintegrationFx(ctx, w, h, fx, t);
+      break;
+    case 'dust-debris':
+      renderDustDebrisFx(ctx, w, h, fx, t);
+      break;
+    case 'energy-trails':
+      renderEnergyTrailsFx(ctx, w, h, fx, t);
+      break;
+    case 'ink-cloud':
+      renderInkCloudFx(ctx, w, h, fx, t);
+      break;
+    case 'god-rays':
+      renderGodRaysFx(ctx, w, h, fx, t);
+      break;
     case 'atmosphere':
       renderAtmosphereFx(ctx, w, h, fx, t);
+      break;
+    case 'relighting':
+      renderRelightingFx(ctx, w, h, fx);
+      break;
+    case 'rain-on-lens':
+      renderRainOnLensFx(ctx, w, h, fx, t);
+      break;
+    case 'chromatic-aberration':
+      applyChromaticAberrationFx(ctx, w, h, fx, isPreview);
+      break;
+    case 'neon-glow':
+      applyNeonGlowFx(ctx, w, h, fx, isPreview);
       break;
     case 'light-leak':
       renderLightLeakFx(ctx, w, h, fx, t);
@@ -1158,6 +1114,60 @@ function drawFxCore(
     case 'dust-scratches':
       renderDustScratchesFx(ctx, w, h, fx, t);
       break;
+    case 'contact-shadow':
+      renderContactShadowFx(ctx, w, h, fx);
+      break;
+    case 'motion-blur':
+      applyMotionBlurFx(ctx, w, h, fx);
+      break;
+    case 'zoom-blur':
+      applyZoomBlurFx(ctx, w, h, fx);
+      break;
+    case 'ghost-echo':
+      applyGhostEchoFx(ctx, w, h, fx, t);
+      break;
+    case 'light-trails':
+      renderLightTrailsFx(ctx, w, h, fx, t);
+      break;
+    case 'action-streaks':
+      renderActionStreaksFx(ctx, w, h, fx, t);
+      break;
+    case 'glitch-datamosh':
+      applyGlitchDatamoshFx(ctx, w, h, fx, t);
+      break;
+    case 'pixel-sort':
+      applyPixelSortFx(ctx, w, h, fx, isPreview);
+      break;
+    case 'vhs-tape':
+      applyVhsTapeFx(ctx, w, h, fx, t, isPreview);
+      break;
+    case 'crt-scanlines':
+      applyCrtScanlinesFx(ctx, w, h, fx, t);
+      break;
+    case 'film-burn':
+      renderFilmBurnFx(ctx, w, h, fx, t);
+      break;
+    case 'duotone':
+      applyDuotoneFx(ctx, w, h, fx, isPreview);
+      break;
+    case 'infrared':
+      applyInfraredFx(ctx, w, h, fx, isPreview);
+      break;
+    case 'thermal':
+      applyThermalFx(ctx, w, h, fx, isPreview);
+      break;
+    case 'night-vision':
+      applyNightVisionFx(ctx, w, h, fx, t, isPreview);
+      break;
+    case 'x-ray':
+      applyXRayFx(ctx, w, h, fx, isPreview);
+      break;
+    case 'comic-halftone':
+      applyComicHalftoneFx(ctx, w, h, fx, isPreview);
+      break;
+    case 'dreamscape':
+      applyDreamscapeFx(ctx, w, h, fx, t);
+      break;
   }
 }
 
@@ -1168,7 +1178,8 @@ export function applyFxStack(
   fxStack: FxLayer[],
   t: number,
   highlightSource?: HTMLImageElement | HTMLCanvasElement | null,
-  highlightKey = 'canvas'
+  highlightKey = 'canvas',
+  isPreview = false
 ): void {
   const enabledFx = fxStack.filter((f) => f.enabled && f.intensity > 0.005);
   if (enabledFx.length === 0) return;
@@ -1181,21 +1192,24 @@ export function applyFxStack(
         : [];
 
     const maskImg = fx.maskDataUrl ? getCachedImage(fx.maskDataUrl) : null;
+    const isMutating = IMAGE_MUTATING_FX.has(fx.type);
 
     if (maskImg) {
-      // Render effect to scratch canvas, apply soft alpha mask, then composite!
       const scratch = getFxScratch(w, h);
       if (scratch) {
         const sctx = scratch.getContext('2d');
         if (sctx) {
           sctx.save();
-          drawFxCore(sctx, w, h, fx, t, highlights);
+          if (isMutating) {
+            sctx.drawImage(ctx.canvas, 0, 0, w, h, 0, 0, scratch.width, scratch.height);
+          }
+          drawFxCore(sctx, scratch.width, scratch.height, fx, t, highlights, isPreview);
           sctx.globalCompositeOperation = fx.maskInverted ? 'destination-out' : 'destination-in';
           sctx.drawImage(maskImg, 0, 0, scratch.width, scratch.height);
           sctx.restore();
 
           ctx.save();
-          ctx.globalCompositeOperation = fx.blendMode;
+          ctx.globalCompositeOperation = isMutating ? 'source-over' : fx.blendMode;
           ctx.drawImage(scratch, 0, 0, w, h);
           ctx.restore();
           continue;
@@ -1204,11 +1218,12 @@ export function applyFxStack(
     }
 
     ctx.save();
-    ctx.globalCompositeOperation = fx.blendMode;
-    drawFxCore(ctx, w, h, fx, t, highlights);
+    if (!isMutating) {
+      ctx.globalCompositeOperation = fx.blendMode;
+    }
+    drawFxCore(ctx, w, h, fx, t, highlights, isPreview);
     ctx.restore();
   }
 }
 
-// Re-export helper for tinting calculations in tests
 export { hexToRgb };

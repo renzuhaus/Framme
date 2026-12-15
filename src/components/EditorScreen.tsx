@@ -1,13 +1,17 @@
 import React from 'react';
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
   Download,
+  Eraser,
   Frame,
   Layers,
   Moon,
   Palette,
   PlusSquare,
   Redo2,
+  Scissors,
   Smartphone,
   Sparkles,
   Sun,
@@ -17,9 +21,12 @@ import { useStudioStore } from '../store/useStudioStore';
 import { CanvasStage } from './CanvasStage';
 import { FrameInspector } from './FrameInspector';
 import { FxInspector } from './FxInspector';
+import { CleanupInspector } from './CleanupInspector';
+import { CompositeInspector } from './CompositeInspector';
 import { AddInspector, BackgroundInspector, LayersInspector } from './ToolsInspectors';
 import { SwipePreviewModal } from './SwipePreviewModal';
 import { ExportModal } from './ExportModal';
+import { SequenceModal } from './SequenceModal';
 import { generateProjectThumbnail } from '../engine/exporter';
 import type { InspectorTab } from '../types/studio';
 
@@ -30,8 +37,10 @@ export const EditorScreen: React.FC = () => {
     future,
     darkroom,
     inspectorTab,
+    mobileSheetState,
     toggleDarkroom,
     setInspectorTab,
+    setMobileSheetState,
     setProjectName,
     undo,
     redo,
@@ -53,12 +62,20 @@ export const EditorScreen: React.FC = () => {
   };
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.ReactNode }> = [
-    { id: 'frame', label: 'Frame', icon: <Frame size={14} /> },
-    { id: 'fx', label: 'Magic FX', icon: <Sparkles size={14} /> },
-    { id: 'add', label: 'Add', icon: <PlusSquare size={14} /> },
-    { id: 'background', label: 'Canvas', icon: <Palette size={14} /> },
-    { id: 'layers', label: `Layers`, icon: <Layers size={14} /> },
+    { id: 'frame', label: 'Frame', icon: <Frame size={15} /> },
+    { id: 'fx', label: 'VFX', icon: <Sparkles size={15} /> },
+    { id: 'cleanup', label: 'Cleanup', icon: <Eraser size={15} /> },
+    { id: 'composite', label: 'Composite', icon: <Scissors size={15} /> },
+    { id: 'add', label: 'Add', icon: <PlusSquare size={15} /> },
+    { id: 'background', label: 'Canvas', icon: <Palette size={15} /> },
+    { id: 'layers', label: 'Layers', icon: <Layers size={15} /> },
   ];
+
+  const cycleSheetHeight = () => {
+    if (mobileSheetState === 'collapsed') setMobileSheetState('half');
+    else if (mobileSheetState === 'half') setMobileSheetState('tall');
+    else setMobileSheetState('collapsed');
+  };
 
   return (
     <div className="editor-shell">
@@ -118,7 +135,7 @@ export const EditorScreen: React.FC = () => {
           </button>
           <button
             className="btn btn-primary"
-            style={{ padding: '7px 12px', fontSize: 12.5 }}
+            style={{ padding: '7px 11px', fontSize: 12.5 }}
             onClick={() => setShowExportModal(true)}
           >
             <Download size={14} /> Export
@@ -126,17 +143,51 @@ export const EditorScreen: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Editor Body: Interactive SCRL Canvas + Context Inspector */}
+      {/* Main Editor Body: Full-Screen Canvas + Collapsible Mobile Bottom Sheet / Desktop Side Panel */}
       <div className="editor-body">
         <CanvasStage />
 
-        <aside className="inspector-panel">
+        <aside className={`inspector-panel sheet-${mobileSheetState}`}>
+          {/* Mobile Sheet Expand / Collapse Handle */}
+          {mobileSheetState !== 'collapsed' && (
+            <div className="sheet-handle-bar">
+              <button
+                className="btn btn-ghost"
+                style={{ padding: '2px 8px', fontSize: 11, color: 'var(--ink-muted)' }}
+                onClick={cycleSheetHeight}
+              >
+                {mobileSheetState === 'half' ? (
+                  <>
+                    <ChevronUp size={13} /> Taller
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown size={13} /> Collapse
+                  </>
+                )}
+              </button>
+              <div className="sheet-grab-pill" onClick={cycleSheetHeight} />
+              <button
+                className="btn btn-ghost"
+                style={{ padding: '2px 8px', fontSize: 11, color: 'var(--ink-secondary)' }}
+                onClick={() => setMobileSheetState('collapsed')}
+              >
+                Hide
+              </button>
+            </div>
+          )}
+
+          {/* Tool Dock Tabs */}
           <nav className="inspector-tabs" aria-label="Editor tools">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
-                className={`inspector-tab ${inspectorTab === tab.id ? 'active' : ''}`}
-                onClick={() => setInspectorTab(tab.id)}
+                className={`inspector-tab ${
+                  inspectorTab === tab.id && (mobileSheetState !== 'collapsed' || window.innerWidth >= 960)
+                    ? 'active'
+                    : ''
+                }`}
+                onClick={() => setInspectorTab(tab.id, true)}
               >
                 {tab.icon}
                 <span>{tab.label}</span>
@@ -147,6 +198,8 @@ export const EditorScreen: React.FC = () => {
           <div className="inspector-scroll">
             {inspectorTab === 'frame' && <FrameInspector />}
             {inspectorTab === 'fx' && <FxInspector />}
+            {inspectorTab === 'cleanup' && <CleanupInspector />}
+            {inspectorTab === 'composite' && <CompositeInspector />}
             {inspectorTab === 'add' && <AddInspector />}
             {inspectorTab === 'background' && <BackgroundInspector />}
             {inspectorTab === 'layers' && <LayersInspector />}
@@ -156,6 +209,7 @@ export const EditorScreen: React.FC = () => {
 
       <SwipePreviewModal />
       <ExportModal />
+      <SequenceModal />
     </div>
   );
 };

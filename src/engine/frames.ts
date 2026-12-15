@@ -1,6 +1,7 @@
 import type { FrameConfig } from '../types/studio';
 import type { FrameMetrics } from './math';
 import { mulberry32, rgba } from './math';
+import { isFrameActive } from '../data/presets';
 
 function traceDeckledPaperPath(
   ctx: CanvasRenderingContext2D,
@@ -73,19 +74,7 @@ export function renderFrameBackdrop(
   metrics: FrameMetrics,
   frame: FrameConfig
 ): void {
-  if (frame.archetype === 'none') {
-    if (frame.shadow.enabled) {
-      ctx.save();
-      ctx.shadowColor = rgba(frame.shadow.color, frame.shadow.opacity);
-      ctx.shadowBlur = frame.shadow.blur;
-      ctx.shadowOffsetX = frame.shadow.offsetX;
-      ctx.shadowOffsetY = frame.shadow.offsetY;
-      ctx.fillStyle = '#000000';
-      ctx.beginPath();
-      ctx.roundRect(metrics.photoX, metrics.photoY, metrics.photoW, metrics.photoH, frame.innerRadius);
-      ctx.fill();
-      ctx.restore();
-    }
+  if (!isFrameActive(frame)) {
     return;
   }
 
@@ -278,8 +267,9 @@ export function renderFrameOverlayDetails(
   metrics: FrameMetrics,
   frame: FrameConfig
 ): void {
+  const active = isFrameActive(frame);
   // Recessed inner bevel shadow around the photo window
-  if (frame.archetype !== 'none' && frame.innerBevel > 0.02) {
+  if (active && frame.innerBevel > 0.02) {
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(metrics.photoX, metrics.photoY, metrics.photoW, metrics.photoH, frame.innerRadius);
@@ -304,7 +294,7 @@ export function renderFrameOverlayDetails(
   }
 
   // Anchored bottom-chin caption
-  if (frame.archetype !== 'none' && frame.chinCaption.enabled && frame.chinCaption.text.trim()) {
+  if (active && frame.chinCaption.enabled && frame.chinCaption.text.trim()) {
     ctx.save();
     const { text, fontFamily, color, size, align } = frame.chinCaption;
     const scaledSize = Math.max(14, size * (metrics.photoW / 600));
@@ -319,8 +309,8 @@ export function renderFrameOverlayDetails(
     ctx.restore();
   }
 
-  // Anchored Retro Date Stamp
-  if (frame.dateStamp.enabled && frame.dateStamp.text.trim()) {
+  // Anchored Retro Date Stamp (only when frame is active or placed inside photo corner)
+  if (active && frame.dateStamp.enabled && frame.dateStamp.text.trim()) {
     ctx.save();
     const { text, style, color, position } = frame.dateStamp;
     const refSize = Math.max(16, Math.round(metrics.photoW * 0.068));

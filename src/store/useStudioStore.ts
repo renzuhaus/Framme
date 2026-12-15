@@ -4,15 +4,21 @@ import type {
   CanvasBackground,
   CanvasInteractionMode,
   CanvasLayer,
+  ChromaKeyConfig,
+  ContactShadowConfig,
   FrameConfig,
   FxLayer,
   FxType,
   InnerPhotoCrop,
   InspectorTab,
+  LayerBlendMode,
+  LensPerspectiveConfig,
   PhotoLayer,
   ProjectMode,
   SavedFramePreset,
   SavedFxRecipe,
+  SheetState,
+  SkyReplaceConfig,
   StickerKind,
   StickerLayer,
   StudioProject,
@@ -21,6 +27,10 @@ import type {
 import { ASPECT_DIMENSIONS } from '../types/studio';
 import {
   createBlankProject,
+  createDefaultChromaKey,
+  createDefaultContactShadow,
+  createDefaultLensFix,
+  createDefaultSkyReplace,
   createFramePreset,
   createFxLayer,
   STARTER_FX_RECIPES,
@@ -53,13 +63,16 @@ function scheduleAutoSave(project: StudioProject, onSaved: (p: StudioProject) =>
   autoSaveTimer = setTimeout(() => {
     const stamped = { ...project, updatedAt: Date.now() };
     void saveProjectToDb(stamped).then(() => onSaved(stamped));
-  }, 450);
+  }, 550);
 }
 
 interface StudioState {
   initialized: boolean;
   screen: 'home' | 'editor';
   darkroom: boolean;
+  autoFrameNewPhotos: boolean;
+  favoriteFxTypes: FxType[];
+
   projects: StudioProject[];
   framePresets: SavedFramePreset[];
   fxRecipes: SavedFxRecipe[];
@@ -72,29 +85,38 @@ interface StudioState {
   selectedFxTarget: 'layer' | 'global';
   selectedFxId: string | null;
   inspectorTab: InspectorTab;
+  mobileSheetState: SheetState;
   interactionMode: CanvasInteractionMode;
+
   maskBrushSize: number;
   maskBrushSoftness: number;
+  cloneSourcePoint: { nx: number; ny: number } | null;
 
   isPlayingAnimation: boolean;
   isComparingOriginal: boolean;
   activeSlideIndex: number;
   showExportModal: boolean;
   showSwipePreview: boolean;
+  showSequenceModal: boolean;
   toastMessage: string | null;
 
   // Boot & UI
   initStudio: () => Promise<void>;
   toggleDarkroom: () => void;
-  setInspectorTab: (tab: InspectorTab) => void;
+  setAutoFrameNewPhotos: (enabled: boolean) => void;
+  toggleFavoriteFx: (type: FxType) => void;
+  setInspectorTab: (tab: InspectorTab, openSheet?: boolean) => void;
+  setMobileSheetState: (state: SheetState) => void;
   setInteractionMode: (mode: CanvasInteractionMode) => void;
   setMaskBrushSize: (size: number) => void;
   setMaskBrushSoftness: (softness: number) => void;
+  setCloneSourcePoint: (pt: { nx: number; ny: number } | null) => void;
   setPlayingAnimation: (playing: boolean) => void;
   setComparingOriginal: (comparing: boolean) => void;
   setActiveSlideIndex: (index: number) => void;
   setShowExportModal: (open: boolean) => void;
   setShowSwipePreview: (open: boolean) => void;
+  setShowSequenceModal: (open: boolean) => void;
   showToast: (msg: string) => void;
 
   // Project lifecycle
@@ -125,13 +147,27 @@ interface StudioState {
   // Layer actions
   addPhotoLayer: (src: string, name?: string) => void;
   addMultiplePhotos: (srcs: string[]) => void;
+  addSequenceLayer: (frames: string[], mode: 'stroboscopic' | 'time-slice' | 'stop-motion', fps: number) => void;
   replacePhotoSrc: (layerId: string, src: string) => void;
   addTextLayer: (initialText?: string) => void;
   addStickerLayer: (kind: StickerKind) => void;
   updateLayer: (id: string, patch: Partial<CanvasLayer>, recordHistory?: boolean) => void;
+  setLayerBlendMode: (id: string, blendMode: LayerBlendMode) => void;
   updatePhotoFrame: (id: string, framePatch: Partial<FrameConfig>, recordHistory?: boolean) => void;
+  toggleLayerFrameEnabled: (id: string, enabled?: boolean) => void;
+  disableAllFrames: () => void;
   applyFrameToLayer: (id: string, frame: FrameConfig) => void;
   updateInnerCrop: (id: string, cropPatch: Partial<InnerPhotoCrop>, recordHistory?: boolean) => void;
+
+  // Cleanup & Compositing layer actions
+  updatePhotoLensFix: (id: string, patch: Partial<LensPerspectiveConfig>, recordHistory?: boolean) => void;
+  updatePhotoChromaKey: (id: string, patch: Partial<ChromaKeyConfig>, recordHistory?: boolean) => void;
+  updatePhotoSkyReplace: (id: string, patch: Partial<SkyReplaceConfig>, recordHistory?: boolean) => void;
+  updatePhotoContactShadow: (id: string, patch: Partial<ContactShadowConfig>, recordHistory?: boolean) => void;
+  setPhotoCleanupOverlay: (id: string, dataUrl: string | undefined, recordHistory?: boolean) => void;
+  setPhotoCutoutMask: (id: string, maskUrl: string | undefined, recordHistory?: boolean) => void;
+  togglePhotoCutoutInvert: (id: string) => void;
+
   deleteLayer: (id: string) => void;
   duplicateLayer: (id: string) => void;
   reorderLayer: (id: string, dir: 'up' | 'down' | 'top' | 'bottom') => void;
@@ -156,6 +192,27 @@ interface StudioState {
 }
 
 let toastTimeout: ReturnType<typeof setTimeout> | null = null;
+
+function readSavedBool(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key);
+    if (v === 'true') return true;
+    if (v === 'false') return false;
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+function readSavedFavs(): FxType[] {
+  try {
+    const raw = localStorage.getItem('framme_fav_fx');
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  return ['starburst', 'embers-ash', 'fire-wisps', 'light-leak', 'god-rays', 'glitch-datamosh'];
+}
 
 export const useStudioStore = create<StudioState>((set, get) => {
   const mutateProject = (
@@ -193,6 +250,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
     initialized: false,
     screen: 'home',
     darkroom: false,
+    autoFrameNewPhotos: readSavedBool('framme_auto_frame', true),
+    favoriteFxTypes: readSavedFavs(),
+
     projects: [],
     framePresets: [],
     fxRecipes: STARTER_FX_RECIPES,
@@ -205,15 +265,18 @@ export const useStudioStore = create<StudioState>((set, get) => {
     selectedFxTarget: 'layer',
     selectedFxId: null,
     inspectorTab: 'frame',
+    mobileSheetState: 'collapsed',
     interactionMode: 'select',
-    maskBrushSize: 48,
+    maskBrushSize: 44,
     maskBrushSoftness: 0.65,
+    cloneSourcePoint: null,
 
     isPlayingAnimation: true,
     isComparingOriginal: false,
     activeSlideIndex: 0,
     showExportModal: false,
     showSwipePreview: false,
+    showSequenceModal: false,
     toastMessage: null,
 
     initStudio: async () => {
@@ -231,31 +294,74 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     toggleDarkroom: () => set((s) => ({ darkroom: !s.darkroom })),
-    setInspectorTab: (inspectorTab) =>
-      set((s) => ({
-        inspectorTab,
-        interactionMode:
-          inspectorTab !== 'fx' && s.interactionMode !== 'inner-crop'
-            ? 'select'
-            : s.interactionMode,
-      })),
+
+    setAutoFrameNewPhotos: (enabled) => {
+      try {
+        localStorage.setItem('framme_auto_frame', String(enabled));
+      } catch {
+        // ignore
+      }
+      set({ autoFrameNewPhotos: enabled });
+    },
+
+    toggleFavoriteFx: (type) =>
+      set((s) => {
+        const exists = s.favoriteFxTypes.includes(type);
+        const next = exists
+          ? s.favoriteFxTypes.filter((t) => t !== type)
+          : [type, ...s.favoriteFxTypes];
+        try {
+          localStorage.setItem('framme_fav_fx', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return { favoriteFxTypes: next };
+      }),
+
+    setInspectorTab: (inspectorTab, openSheet = true) =>
+      set((s) => {
+        const sameTab = s.inspectorTab === inspectorTab;
+        const nextSheet: SheetState = openSheet
+          ? sameTab && s.mobileSheetState !== 'collapsed'
+            ? 'collapsed'
+            : s.mobileSheetState === 'collapsed'
+            ? 'half'
+            : s.mobileSheetState
+          : s.mobileSheetState;
+        return {
+          inspectorTab,
+          mobileSheetState: nextSheet,
+          interactionMode:
+            inspectorTab !== 'fx' &&
+            inspectorTab !== 'cleanup' &&
+            inspectorTab !== 'composite' &&
+            s.interactionMode !== 'inner-crop'
+              ? 'select'
+              : s.interactionMode,
+        };
+      }),
+
+    setMobileSheetState: (mobileSheetState) => set({ mobileSheetState }),
     setInteractionMode: (interactionMode) => set({ interactionMode }),
     setMaskBrushSize: (maskBrushSize) => set({ maskBrushSize }),
     setMaskBrushSoftness: (maskBrushSoftness) => set({ maskBrushSoftness }),
+    setCloneSourcePoint: (cloneSourcePoint) => set({ cloneSourcePoint }),
     setPlayingAnimation: (isPlayingAnimation) => set({ isPlayingAnimation }),
     setComparingOriginal: (isComparingOriginal) => set({ isComparingOriginal }),
     setActiveSlideIndex: (activeSlideIndex) => set({ activeSlideIndex }),
     setShowExportModal: (showExportModal) => set({ showExportModal }),
     setShowSwipePreview: (showSwipePreview) => set({ showSwipePreview }),
+    setShowSequenceModal: (showSequenceModal) => set({ showSequenceModal }),
 
     showToast: (msg) => {
       if (toastTimeout) clearTimeout(toastTimeout);
       set({ toastMessage: msg });
-      toastTimeout = setTimeout(() => set({ toastMessage: null }), 2800);
+      toastTimeout = setTimeout(() => set({ toastMessage: null }), 2600);
     },
 
     createProject: (mode, aspectRatio = '4:5', slideCount, initialPhotoSrc) => {
-      const p = createBlankProject(mode, aspectRatio, slideCount, initialPhotoSrc);
+      const autoFrame = get().autoFrameNewPhotos;
+      const p = createBlankProject(mode, aspectRatio, slideCount, initialPhotoSrc, autoFrame);
       void saveProjectToDb(p);
       const firstPhoto = p.layers.find((l) => l.type === 'photo');
       set((s) => ({
@@ -268,6 +374,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedFxTarget: firstPhoto ? 'layer' : 'global',
         selectedFxId: firstPhoto?.type === 'photo' ? firstPhoto.fx[0]?.id ?? null : null,
         inspectorTab: firstPhoto ? 'frame' : 'add',
+        mobileSheetState: firstPhoto ? 'collapsed' : 'half',
         interactionMode: 'select',
         activeSlideIndex: 0,
       }));
@@ -289,10 +396,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedFxTarget: firstPhoto ? 'layer' : 'global',
         selectedFxId: firstPhoto?.type === 'photo' ? firstPhoto.fx[0]?.id ?? null : p.globalFx[0]?.id ?? null,
         inspectorTab: 'frame',
+        mobileSheetState: 'collapsed',
         interactionMode: 'select',
         activeSlideIndex: 0,
       }));
-      get().showToast(`Opened "${tpl.name}" — tap any photo to replace it`);
+      get().showToast(`Opened "${tpl.name}" — pinch to zoom, tap tools below`);
     },
 
     openProject: (id) => {
@@ -309,6 +417,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedFxTarget: firstPhoto ? 'layer' : 'global',
         selectedFxId: null,
         inspectorTab: firstPhoto ? 'frame' : 'add',
+        mobileSheetState: 'collapsed',
         interactionMode: 'select',
         activeSlideIndex: 0,
       });
@@ -353,6 +462,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           selectedLayerId: null,
           selectedFxId: null,
           interactionMode: 'select',
+          mobileSheetState: 'collapsed',
           projects: [
             finalProj,
             ...s.projects.filter((p) => p.id !== finalProj.id),
@@ -371,11 +481,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
       void saveProjectToDb(updated);
     },
 
-    setProjectName: (name) =>
-      mutateProject((p) => ({ ...p, name }), false),
-
-    setAspectRatio: (aspectRatio) =>
-      mutateProject((p) => ({ ...p, aspectRatio }), true),
+    setProjectName: (name) => mutateProject((p) => ({ ...p, name }), false),
+    setAspectRatio: (aspectRatio) => mutateProject((p) => ({ ...p, aspectRatio }), true),
 
     setSlideCount: (count) => {
       const clamped = Math.max(1, Math.min(10, Math.round(count)));
@@ -451,31 +558,33 @@ export const useStudioStore = create<StudioState>((set, get) => {
         interactionMode: 'select',
       }),
 
-    addPhotoLayer: (src, name = 'Instax Photo') => {
+    addPhotoLayer: (src, name = 'Photo') => {
       const s = get();
       if (!s.project) return;
       const dim = ASPECT_DIMENSIONS[s.project.aspectRatio];
       const slideOffset = s.activeSlideIndex * dim.w;
       const maxZ = s.project.layers.reduce((m, l) => Math.max(m, l.zIndex), 0);
       const count = s.project.layers.filter((l) => l.type === 'photo').length;
-      const w = Math.round(dim.w * 0.54);
+      const framed = s.autoFrameNewPhotos;
+      const w = Math.round(dim.w * (framed ? 0.54 : 0.72));
       const h = Math.round(w * 1.15);
       const layer: PhotoLayer = {
         id: uid('photo'),
         type: 'photo',
         name: `${name} ${count + 1}`,
         src,
-        x: slideOffset + dim.w * 0.5 + ((count % 3) - 1) * 42,
-        y: dim.h * 0.48 + ((count % 2) * 2 - 1) * 32,
+        x: slideOffset + dim.w * 0.5 + ((count % 3) - 1) * 32,
+        y: dim.h * 0.48 + ((count % 2) * 2 - 1) * 28,
         width: w,
         height: h,
-        rotation: ((count % 5) - 2) * 2.5,
+        rotation: framed ? ((count % 5) - 2) * 2.5 : 0,
         opacity: 1,
+        blendMode: 'source-over',
         locked: false,
         visible: true,
         zIndex: maxZ + 1,
         innerCrop: { offsetX: 0, offsetY: 0, scale: 1, rotation: 0 },
-        frame: createFramePreset('instax-mini'),
+        frame: framed ? createFramePreset('instax-mini') : { ...createFramePreset('instax-mini'), enabled: false },
         fx: [],
       };
       mutateProject((p) => ({ ...p, layers: [...p.layers, layer] }), true);
@@ -488,9 +597,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const dim = ASPECT_DIMENSIONS[s.project.aspectRatio];
       const maxZ = s.project.layers.reduce((m, l) => Math.max(m, l.zIndex), 0);
       const slideCount = s.project.slideCount;
+      const framed = s.autoFrameNewPhotos;
       const newLayers: PhotoLayer[] = srcs.map((src, idx) => {
         const targetSlide = slideCount > 1 ? idx % slideCount : 0;
-        const w = Math.round(dim.w * (srcs.length > 2 ? 0.48 : 0.56));
+        const w = Math.round(dim.w * (srcs.length > 2 ? 0.48 : framed ? 0.56 : 0.7));
         const h = Math.round(w * 1.15);
         const colJitter = slideCount > 1 ? 0 : ((idx % 2) * 2 - 1) * (dim.w * 0.17);
         const rowJitter = slideCount > 1 ? ((idx % 2) * 2 - 1) * 60 : (Math.floor(idx / 2) - 0.5) * (dim.h * 0.24);
@@ -503,13 +613,14 @@ export const useStudioStore = create<StudioState>((set, get) => {
           y: Math.max(240, Math.min(dim.h - 240, dim.h * 0.48 + rowJitter)),
           width: w,
           height: h,
-          rotation: ((idx % 3) - 1) * 4,
+          rotation: framed ? ((idx % 3) - 1) * 4 : 0,
           opacity: 1,
+          blendMode: 'source-over',
           locked: false,
           visible: true,
           zIndex: maxZ + idx + 1,
           innerCrop: { offsetX: 0, offsetY: 0, scale: 1, rotation: 0 },
-          frame: createFramePreset('instax-mini'),
+          frame: framed ? createFramePreset('instax-mini') : { ...createFramePreset('instax-mini'), enabled: false },
           fx: [],
         };
       });
@@ -522,13 +633,60 @@ export const useStudioStore = create<StudioState>((set, get) => {
       get().showToast(`Added ${srcs.length} photo${srcs.length > 1 ? 's' : ''}`);
     },
 
+    addSequenceLayer: (frames, mode, fps) => {
+      const s = get();
+      if (!s.project || frames.length < 2) return;
+      const dim = ASPECT_DIMENSIONS[s.project.aspectRatio];
+      const slideOffset = s.activeSlideIndex * dim.w;
+      const maxZ = s.project.layers.reduce((m, l) => Math.max(m, l.zIndex), 0);
+      const framed = s.autoFrameNewPhotos;
+      const w = Math.round(dim.w * (framed ? 0.62 : 0.88));
+      const h = Math.round(framed ? w * 1.15 : dim.h * 0.88);
+      const layer: PhotoLayer = {
+        id: uid('seq'),
+        type: 'photo',
+        name: mode === 'stop-motion' ? `Stop-Motion (${frames.length}f)` : mode === 'time-slice' ? `Time-Slice (${frames.length}f)` : `Strobe Action (${frames.length}f)`,
+        src: frames[0],
+        sequenceFrames: frames,
+        sequenceMode: mode,
+        sequenceFps: fps,
+        x: slideOffset + dim.w * 0.5,
+        y: dim.h * 0.5,
+        width: w,
+        height: h,
+        rotation: 0,
+        opacity: 1,
+        blendMode: 'source-over',
+        locked: false,
+        visible: true,
+        zIndex: maxZ + 1,
+        innerCrop: { offsetX: 0, offsetY: 0, scale: 1, rotation: 0 },
+        frame: framed ? createFramePreset('instax-mini') : { ...createFramePreset('instax-mini'), enabled: false },
+        fx: [],
+      };
+      mutateProject((p) => ({ ...p, layers: [...p.layers, layer] }), true);
+      set({
+        selectedLayerId: layer.id,
+        selectedFxTarget: 'layer',
+        showSequenceModal: false,
+        isPlayingAnimation: true,
+      });
+      get().showToast(`Created ${layer.name}`);
+    },
+
     replacePhotoSrc: (layerId, src) => {
       mutateProject(
         (p) => ({
           ...p,
           layers: p.layers.map((l) =>
             l.id === layerId && l.type === 'photo'
-              ? { ...l, src, innerCrop: { offsetX: 0, offsetY: 0, scale: 1, rotation: 0 } }
+              ? {
+                  ...l,
+                  src,
+                  cleanupOverlayUrl: undefined,
+                  cutoutMaskUrl: undefined,
+                  innerCrop: { offsetX: 0, offsetY: 0, scale: 1, rotation: 0 },
+                }
               : l
           ),
         }),
@@ -563,6 +721,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         height: 120,
         rotation: -2,
         opacity: 1,
+        blendMode: 'source-over',
         locked: false,
         visible: true,
         zIndex: maxZ + 1,
@@ -592,6 +751,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         height: meta.defaultH,
         rotation: kind.startsWith('washi') ? -10 : 0,
         opacity: 0.94,
+        blendMode: 'source-over',
         locked: false,
         visible: true,
         zIndex: maxZ + 1,
@@ -609,6 +769,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
         recordHistory
       ),
 
+    setLayerBlendMode: (id, blendMode) =>
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) => (l.id === id ? { ...l, blendMode } : l)),
+        }),
+        true
+      ),
+
     updatePhotoFrame: (id, framePatch, recordHistory = true) =>
       mutateProject(
         (p) => ({
@@ -622,13 +791,56 @@ export const useStudioStore = create<StudioState>((set, get) => {
         recordHistory
       ),
 
+    toggleLayerFrameEnabled: (id, explicitEnabled) => {
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) => {
+            if (l.id !== id || l.type !== 'photo') return l;
+            const currentlyOn = l.frame.enabled !== false && l.frame.archetype !== 'none';
+            const nextOn = explicitEnabled !== undefined ? explicitEnabled : !currentlyOn;
+            if (nextOn) {
+              const restoredArchetype =
+                l.frame.archetype === 'none' ? 'instax-mini' : l.frame.archetype;
+              const base =
+                l.frame.archetype === 'none'
+                  ? createFramePreset(restoredArchetype)
+                  : l.frame;
+              return { ...l, frame: { ...base, enabled: true, archetype: restoredArchetype } };
+            }
+            return { ...l, frame: { ...l.frame, enabled: false } };
+          }),
+        }),
+        true
+      );
+    },
+
+    disableAllFrames: () => {
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) =>
+            l.type === 'photo' ? { ...l, frame: { ...l.frame, enabled: false } } : l
+          ),
+        }),
+        true
+      );
+      get().showToast('Frames turned off on all photos');
+    },
+
     applyFrameToLayer: (id, frame) =>
       mutateProject(
         (p) => ({
           ...p,
           layers: p.layers.map((l) =>
             l.id === id && l.type === 'photo'
-              ? { ...l, frame: JSON.parse(JSON.stringify(frame)) }
+              ? {
+                  ...l,
+                  frame: {
+                    ...JSON.parse(JSON.stringify(frame)),
+                    enabled: frame.archetype !== 'none',
+                  },
+                }
               : l
           ),
         }),
@@ -648,6 +860,99 @@ export const useStudioStore = create<StudioState>((set, get) => {
         recordHistory
       ),
 
+    updatePhotoLensFix: (id, patch, recordHistory = false) =>
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) =>
+            l.id === id && l.type === 'photo'
+              ? { ...l, lensFix: { ...(l.lensFix ?? createDefaultLensFix()), ...patch } }
+              : l
+          ),
+        }),
+        recordHistory
+      ),
+
+    updatePhotoChromaKey: (id, patch, recordHistory = false) =>
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) =>
+            l.id === id && l.type === 'photo'
+              ? { ...l, chromaKey: { ...(l.chromaKey ?? createDefaultChromaKey()), ...patch } }
+              : l
+          ),
+        }),
+        recordHistory
+      ),
+
+    updatePhotoSkyReplace: (id, patch, recordHistory = false) =>
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) =>
+            l.id === id && l.type === 'photo'
+              ? { ...l, skyReplace: { ...(l.skyReplace ?? createDefaultSkyReplace()), ...patch } }
+              : l
+          ),
+        }),
+        recordHistory
+      ),
+
+    updatePhotoContactShadow: (id, patch, recordHistory = false) =>
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) =>
+            l.id === id && l.type === 'photo'
+              ? { ...l, contactShadow: { ...(l.contactShadow ?? createDefaultContactShadow()), ...patch } }
+              : l
+          ),
+        }),
+        recordHistory
+      ),
+
+    setPhotoCleanupOverlay: (id, cleanupOverlayUrl, recordHistory = false) =>
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) =>
+            l.id === id && l.type === 'photo' ? { ...l, cleanupOverlayUrl } : l
+          ),
+        }),
+        recordHistory
+      ),
+
+    setPhotoCutoutMask: (id, cutoutMaskUrl, recordHistory = true) =>
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) =>
+            l.id === id && l.type === 'photo'
+              ? {
+                  ...l,
+                  cutoutMaskUrl,
+                  frame: cutoutMaskUrl ? { ...l.frame, enabled: false } : l.frame,
+                }
+              : l
+          ),
+        }),
+        recordHistory
+      ),
+
+    togglePhotoCutoutInvert: (id) =>
+      mutateProject(
+        (p) => ({
+          ...p,
+          layers: p.layers.map((l) =>
+            l.id === id && l.type === 'photo'
+              ? { ...l, cutoutInverted: !l.cutoutInverted }
+              : l
+          ),
+        }),
+        true
+      ),
+
     deleteLayer: (id) => {
       mutateProject((p) => ({ ...p, layers: p.layers.filter((l) => l.id !== id) }), true);
       set((s) => ({ selectedLayerId: s.selectedLayerId === id ? null : s.selectedLayerId }));
@@ -663,8 +968,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ...JSON.parse(JSON.stringify(orig)),
         id: uid(orig.type),
         name: `${orig.name} Copy`,
-        x: orig.x + 48,
-        y: orig.y + 48,
+        x: orig.x + 56,
+        y: orig.y + 32,
         zIndex: maxZ + 1,
       };
       mutateProject((p) => ({ ...p, layers: [...p.layers, copy] }), true);
@@ -740,10 +1045,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const s = get();
       if (!s.project) return;
       if (target === 'global') {
-        mutateProject(
-          (p) => ({ ...p, globalFx: p.globalFx.filter((f) => f.id !== fxId) }),
-          true
-        );
+        mutateProject((p) => ({ ...p, globalFx: p.globalFx.filter((f) => f.id !== fxId) }), true);
       } else {
         const layerId = s.selectedLayerId;
         if (!layerId) return;
@@ -849,7 +1151,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         );
       }
       set({ selectedFxTarget: target, selectedFxId: cloned[0]?.id ?? null });
-      get().showToast('Applied FX Recipe');
+      get().showToast('Applied VFX Recipe');
     },
 
     applyLayerFxToAllPhotos: (sourceLayerId) => {
@@ -875,7 +1177,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         }),
         true
       );
-      get().showToast('Applied FX stack to all photos');
+      get().showToast('Applied VFX stack to all photos');
     },
 
     saveCurrentFrameAsPreset: async (name) => {
@@ -908,7 +1210,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (fxList.length === 0) return;
       const recipe: SavedFxRecipe = {
         id: uid('recipe'),
-        name: name.trim() || 'My FX Recipe',
+        name: name.trim() || 'My VFX Recipe',
         createdAt: Date.now(),
         fx: fxList.map((f) => ({
           ...JSON.parse(JSON.stringify(f)),
@@ -917,7 +1219,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       };
       await saveFxRecipeToDb(recipe);
       set((st) => ({ fxRecipes: [recipe, ...st.fxRecipes] }));
-      get().showToast(`Saved FX recipe "${recipe.name}"`);
+      get().showToast(`Saved VFX recipe "${recipe.name}"`);
     },
 
     deleteFxRecipe: async (id) => {
